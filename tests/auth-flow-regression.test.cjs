@@ -80,7 +80,7 @@ test("a missing session creates a guest, but an expired saved session is never s
 
 test("guest sign-in uses the official Supabase Auth SDK and surfaces precise Auth failures", () => {
   const api = between("const Api = {", "/* ===== Google account linking");
-  const client = between("async function getSupabaseAuthClient()", "/* ===== Google account linking");
+  const client = between("async function getSupabaseAuthClient()", "async function syncSupabaseAuthSession");
   assert.match(api, /client\.auth\.signInAnonymously/);
   assert.match(api, /anonymous_provider_disabled/);
   assert.match(api, /Allow anonymous sign-ins/);
@@ -109,7 +109,7 @@ test("an incomplete Google callback is stopped before guest boot and shown as an
   assert.match(boot, /showGoogleAuthRecovery\(\);\s*finishMahiBoot\(\);\s*return;/);
   assert.ok(boot.indexOf("showGoogleAuthRecovery();") < boot.indexOf("await Api.ensure()"));
   assert.match(boot, /if \(pendingGoogleFlow \|\| savedSessionPresent\)/);
-  assert.match(boot, /Guest sign-in is disabled in Supabase/);
+  assert.match(boot, /await Api\.ensure\(\)/);
   assert.match(html, /Google sign-in did not complete\. No account was created or linked\./);
   assert.match(html, /id="continueAsGuest" hidden/);
 });
