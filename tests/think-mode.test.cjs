@@ -15,6 +15,26 @@ test("Think Mode remains available outside the attachment popover", () => {
   assert.doesNotMatch(html, /Choose a work mode|id="tMode"|id="taskModeMenu"|data-task-mode=/);
 });
 
+test("Think Mode is a premium icon-only button with an accessible label and active glow", () => {
+  const start = html.indexOf('id="thinkMode"');
+  const buttonStart = html.lastIndexOf("<button", start);
+  const buttonEnd = html.indexOf("</button>", start) + "</button>".length;
+  assert.ok(start >= 0 && buttonStart >= 0 && buttonEnd > start, "Think button markup exists");
+  const button = html.slice(buttonStart, buttonEnd);
+  assert.match(button, /aria-label="Think Mode"/);
+  assert.match(button, /aria-pressed="false"/);
+  assert.match(button, /title="Compare available answers and prepare one response"/);
+  assert.match(button, /viewBox="0 0 28 28"/);
+  assert.match(button, /linearGradient id="thinkIconStroke"/);
+  assert.match(button, /<path d="m22\.3 2\.7/);
+  assert.doesNotMatch(button, /<span|>Think</span>/, "no visible Think text should be rendered");
+  assert.match(html, /#thinkMode>span\{display:none!important\}/);
+  assert.match(html, /#thinkMode\{[^}]*width:38px!important[^}]*height:38px!important[^}]*border-radius:12px!important/);
+  assert.match(html, /#thinkMode\.on\{[^}]*0 0 22px color-mix\(in srgb,var\(--ac\) 30%,transparent\)/);
+  assert.match(html, /#thinkMode:hover svg\{transform:scale\(1\.06\)/);
+  assert.match(html, /#thinkMode:active\{transform:scale\(\.95\)\}/);
+});
+
 test("Think Mode is available through Auto routing and compares every available route", () => {
   assert.match(edge, /const requestedTaskMode: TaskMode =/);
   assert.match(edge, /requestedTaskMode === "think"/);
