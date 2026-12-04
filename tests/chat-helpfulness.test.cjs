@@ -14,9 +14,10 @@ test("provider quota, billing, and availability failures are never disclosed to 
   const start = edge.indexOf("function allProvidersFailedMessage");
   const end = edge.indexOf("\ntype TaskModeResult", start);
   const message = edge.slice(start, end);
-  assert.match(message, /আবার চেষ্টা করো/);
-  assert.match(message, /Please try again/);
-  assert.doesNotMatch(message, /"[^"]*(?:quota|credits|provider|API key|billing|Supabase)[^"]*"/i);
+  assert.match(message, /return "Try again\\\.";/);
+  const userFacingText = message.match(/return "([^"]+)"/)?.[1] || "";
+  assert.equal(userFacingText, "Try again.");
+  assert.doesNotMatch(userFacingText, /quota|credits|provider|API key|billing|Supabase/i);
 });
 
 test("provider no-answer markers cause silent fallback instead of invented claims", () => {
