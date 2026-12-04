@@ -73,3 +73,29 @@ test("Venice is included whenever its API key exists without requiring a separat
   assert.match(edge, /if \(name === "venice"\) return configuredSecret\(\["VENICE_API_KEY"\]\)/);
   assert.doesNotMatch(edge, /name === "venice" && !flagEnabled\("VENICE_API_ENABLED"\)/);
 });
+
+
+test("normal chat prioritizes low-latency direct providers without removing fallback routes", () => {
+  const start = edge.indexOf("function providerOrder(");
+  const end = edge.indexOf("function applyProviderPrefs(", start);
+  const order = edge.slice(start, end);
+  const preferred = order.match(/const preferred = \[([^\]]+)\]/)?.[1] || "";
+  assert.ok(preferred.indexOf('"groq"') < preferred.indexOf('"gemini"'));
+  assert.ok(preferred.indexOf('"gemini"') < preferred.indexOf('"deepseek"'));
+  for (const name of providers) assert.ok(preferred.includes('"' + name + '"'), "fallback route removed: " + name);
+});
+
+test("normal chat streams tokens as they arrive and clears partial output before fallback", () => {
+  assert.match(edge, /sseEvent\(controller, encoder, \{ type: "delta", text: next\.value \}\)/);
+  assert.match(edge, /if \(liveStreamText\) \{\s*sseEvent\(controller, encoder, \{ type: "reset" \}\);\s*liveStreamText = "";/);
+  assert.match(edge, /const \[, routingConfig\] = await Promise\.all\(\[/);
+});
+
+test("normal chat gives its first route a responsive startup window and keeps Think Mode separate", () => {
+  assert.match(edge, /index === 0 \? 18000 : 10000/);
+  assert.match(edge, /index === 0 && !taskNeedsLongToolExecution \? 18_000 : fairShareMs/);
+  const start = edge.indexOf("async function generateTaskModeAnswer");
+  const end = edge.indexOf("function isProviderNonAnswer", start);
+  const think = edge.slice(start, end);
+  assert.match(think, /for \(let providerIndex = 0; providerIndex < available\.length; providerIndex\+\+\)/);
+});
