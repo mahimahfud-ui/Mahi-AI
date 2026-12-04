@@ -1148,6 +1148,19 @@ body{min-width:0}
 #savePrompt{display:none!important}
 .tl{overflow:visible!important}
 @media(prefers-reduced-motion:reduce){.composer-tool-actions,.composer-tool-actions>button{transition:none!important;transform:none!important}}
+
+/* Keep the popover outside the mobile toolbar's scroll clipping region. */
+#composer{z-index:50;overflow:visible!important}
+#composer .tools,#composer .tl{overflow:visible!important}
+#composer .composer-tool-menu{position:relative;z-index:90;flex-shrink:0}
+#composer .composer-tool-actions{z-index:91;max-height:0;overflow:hidden}
+#composer .composer-tool-menu.is-open .composer-tool-actions{max-height:280px;overflow:visible}
+[data-device=mobile] #composer .tl{overflow:visible!important;overflow-x:visible!important;overflow-y:visible!important}
+[data-device=mobile] #composer .tools{overflow:visible!important}
+@media(max-width:420px){
+  #composer .composer-tool-actions{width:min(258px,calc(100vw - 22px));bottom:calc(100% + 10px)}
+}
+
 </style>
 <link rel="stylesheet" href="/workspace.css?v=20261120">
 </head>
