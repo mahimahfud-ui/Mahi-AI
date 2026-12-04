@@ -786,14 +786,12 @@ async function fetchProviderWithGatewayFallback(
 }
 
 function providerIsConfigured(name: string, _task = "general"): boolean {
-  if (name === "openrouter") return configuredSecret(["OPENROUTER_API_KEY"]);
-  if (name === "openference") return configuredSecret(["OPENFERENCE_API_KEY"]);
-  if (name === "anonrouter") return configuredSecret(["ANONROUTER_API_KEY"]);
   if (name === "unorouter") return configuredSecret(["UNOROUTER_API_KEY"]);
-  if (name === "aihorde") return configuredSecret(["AI_HORDE_API_KEY", "HORDE_API_KEY"]);
-  // Venice API free-tier eligibility varies by account; require explicit owner opt-in.
-  if (name === "venice") return flagEnabled("VENICE_FREE_ACCESS_ENABLED") &&
-    configuredSecret(["VENICE_API_KEY"]);
+  if (name === "openrouter") return configuredSecret(["OPENROUTER_API_KEY"]);
+  if (name === "anonrouter") return configuredSecret(["ANONROUTER_API_KEY"]);
+  if (name === "openference") return configuredSecret(["OPENFERENCE_API_KEY"]);
+  if (name === "venice") return configuredSecret(["VENICE_API_KEY"]);
+  if (name === "oneaiapikey") return configuredSecret(["ONEAIAPIKEY_API_KEY"]);
   return false;
 }
 
@@ -820,10 +818,19 @@ function recordProviderOutcome(name: string, success: boolean, elapsedMs: number
   });
 }
 
-function providerCooldownMs(reason: string): number {
+function providerCooldownMs(reason: string, provider = ""): number {
   const message = reason.toLowerCase();
+  if (/daily[_ -]?(?:limit|quota|usage)|daily_usage_exceeded|daily_limit_free|free-models-per-day|tokens? per day|requests? per day|per-day quota/.test(message)) {
+    if (provider === "oneaiapikey") {
+      const now = new Date();
+      const reset = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, 0, 2, 0);
+      return Math.max(60_000, reset - Date.now());
+    }
+    return 60 * 60_000;
+  }
+  if (/free_lane_busy|concurrent.{0,30}(?:limit|request)|too many concurrent/.test(message)) return 45_000;
   if (/\b401\b|\b403\b|invalid api key|authentication failed|rejected the api key/.test(message)) return 5 * 60_000;
-  if (/\b402\b|insufficient.{0,50}(?:balance|credits?)|(?:balance|credits?).{0,50}insufficient|free-models-per-day|tokens? per day|daily quota|per-day quota|daily limit/.test(message)) return 30 * 60_000;
+  if (/\b402\b|insufficient.{0,50}(?:balance|credits?)|(?:balance|credits?).{0,50}insufficient|billing limit|pre_consume_token_quota_failed/.test(message)) return 30 * 60_000;
   if (/\b429\b|quota|rate limit|too many requests|resource.?exhausted/.test(message)) return 30_000;
   if (/\b404\b|model not found|model .*unavailable/.test(message)) return 2 * 60_000;
   if (/\b5\d\d\b|timeout|network error|temporarily unavailable|connection timeout/.test(message)) return 15_000;
@@ -831,7 +838,7 @@ function providerCooldownMs(reason: string): number {
 }
 
 function rememberProviderFailure(name: string, reason: string): void {
-  const delay = providerCooldownMs(reason);
+  const delay = providerCooldownMs(reason, name);
   if (delay) providerCooldownUntil.set(name, Date.now() + delay);
 }
 
@@ -866,32 +873,24 @@ function shouldPreferVenice(prompt: string): boolean {
 
 function providerOrder(
   _task: string,
-  hasInlineAttachments = false,
+  _hasInlineAttachments = false,
   _hasInlineImages = false,
   prompt = "",
-  includeCoolingDown = false
+  _includeCoolingDown = false
 ): string[] {
-  const preferred = isPornRelatedPrompt(prompt) && !hasInlineAttachments
-    ? ["venice", "openrouter", "openference", "anonrouter", "unorouter", "aihorde"]
-    : ["openrouter", "anonrouter", "openference", "unorouter", "venice", "aihorde"];
-  const configured = preferred.filter((name) =>
-    providerIsConfigured(name) && !(hasInlineAttachments && name === "aihorde")
-  );
-  const healthy = configured.filter((name) => !providerIsCoolingDown(name));
-  return includeCoolingDown || healthy.length === 0 ? configured : healthy;
+  const preferred = isPornRelatedPrompt(prompt)
+    ? ["venice", "unorouter", "openrouter", "anonrouter", "openference", "oneaiapikey"]
+    : ["unorouter", "openrouter", "anonrouter", "openference", "venice", "oneaiapikey"];
+  return preferred.filter((name) => providerIsConfigured(name) && !providerIsCoolingDown(name));
 }
 
 function applyProviderPrefs(order: string[], config: MahiAIAdminConfig): string[] {
   const prefs = config.providers || {};
-  let list = order.filter((name) => prefs[name]?.enabled !== false);
-  // Do not silently re-enable providers when the owner has disabled them all.
-  if (config.loadBalance === false || list.length < 2) return list;
-  const tier = list.slice(0, Math.min(4, list.length));
-  const rest = list.slice(tier.length);
-  const pool: string[] = [];
-  for (const name of tier) for (let i = 0; i < (prefs[name]?.weight || 5); i++) pool.push(name);
-  const first = pool[providerRotation++ % pool.length];
-  return [first, ...tier.filter((name) => name !== first), ...rest];
+  return order
+    .filter((name) => prefs[name]?.enabled !== false)
+    .map((name, index) => ({ name, index, weight: prefs[name]?.weight || 5 }))
+    .sort((a, b) => b.weight - a.weight || a.index - b.index)
+    .map((item) => item.name);
 }
 
 function openRouterModel(_task: string): string {
@@ -911,18 +910,16 @@ function openferenceModel(): string {
   const allowed = ["DeepSeek-V4.1-Flash-1017-Free"];
   return allowed.includes(configured) ? configured : "DeepSeek-V4.1-Flash-1017-Free";
 }
-async function resolveAIHordeModel(key: string): Promise<string> {
-  const configured = envFirst(["AI_HORDE_MODEL"]);
-  if (configured) return configured;
-  const response = await fetchWithTimeout("https://oai.aihorde.net/v1/models", {
-    headers: { "Authorization": "Bearer " + key }
-  }, 7000);
-  if (!response.ok) throw new Error("AI Horde model list unavailable: " + response.status);
-  const payload = await response.json();
-  const models = Array.isArray(payload?.data) ? payload.data : [];
-  const chosen = models.find((item: any) => typeof item?.id === "string" && item.id.trim());
-  if (!chosen) throw new Error("AI Horde currently has no online chat model");
-  return chosen.id;
+const ONE_AI_FREE_MODELS = new Set([
+  "qwen-qwen3.8-27b:free",
+  "step-5:free",
+  "deepseek-v4-flash-0731:free",
+  "z-ai-glm-5.3-flash:free",
+  "gpt-6-luna:free"
+]);
+function oneAIAPIKeyModel(): string {
+  const configured = envFirst(["ONEAIAPIKEY_MODEL"]);
+  return ONE_AI_FREE_MODELS.has(configured) ? configured : "qwen-qwen3.8-27b:free";
 }
 
 // Internal routing note: The runtime does not currently record which Gemini model succeeded; never infer the exact upstream model from a configured default.
@@ -941,10 +938,9 @@ type MahiAIAdminConfig = {
   blockedUsers?: string[]; maintenance?: { enabled: boolean; message: string };
   announcement?: string; templates?: { title: string; prompt: string }[];
 };
-const KNOWN_PROVIDERS = ["openrouter","openference","anonrouter","unorouter","aihorde","venice"];
-// Model aliases are disabled; routes below are explicitly free-only.
+const KNOWN_PROVIDERS = ["unorouter","openrouter","anonrouter","openference","venice","oneaiapikey"];
+// Model aliases are disabled; routes follow the private priority order.
 const PUBLIC_MODEL_PROVIDERS: Record<string, string> = {};
-let providerRotation = 0;
 const ADMIN_CONFIG_ID = "global";
 const ADMIN_CONFIG_CACHE_TTL_MS = 10000;
 let cachedMahiAIAdminConfig: MahiAIAdminConfig | null = null;
@@ -964,7 +960,7 @@ function defaultMahiAIAdminConfig(): MahiAIAdminConfig {
       { id: "writing-creativity", name: "Writing & Creativity", description: "Writing, editing, creative work and content.", keywords: ["writing", "story", "essay", "caption", "creative"], instructions: "", subcategories: [] }
     ],
     providers: Object.fromEntries(KNOWN_PROVIDERS.map((name) => [name, { enabled: true, weight: 5 }])),
-    loadBalance: true, showProviderNames: false, showSteps: true,
+    loadBalance: false, showProviderNames: false, showSteps: true,
     blockedUsers: [], maintenance: { enabled: false, message: "MahiCloud is under maintenance. Please try again soon." },
     announcement: "", templates: []
   };
@@ -2126,28 +2122,24 @@ async function startProviderStream(name: string, messages: ChatMessage[], task: 
     ...messages.map((message) => ({ role: message.role, content: message.content }))
   ];
   const providerConfig: Record<string, { keyNames: string[]; url: string; model: string }> = {
-    openrouter: { keyNames: ["OPENROUTER_API_KEY"], url: "https://openrouter.ai/api/v1/chat/completions", model: openRouterModel(task) },
-    openference: { keyNames: ["OPENFERENCE_API_KEY"], url: "https://api.openference.com/v1/chat/completions", model: openferenceModel() },
-    anonrouter: { keyNames: ["ANONROUTER_API_KEY"], url: "https://api.anonrouter.ai/v1/chat/completions", model: anonRouterModel() },
     unorouter: { keyNames: ["UNOROUTER_API_KEY"], url: "https://api.unorouter.com/v1/chat/completions", model: unoRouterModel() },
-    aihorde: { keyNames: ["AI_HORDE_API_KEY", "HORDE_API_KEY"], url: "https://oai.aihorde.net/v1/chat/completions", model: "" },
-    venice: { keyNames: ["VENICE_API_KEY"], url: "https://api.venice.ai/api/v1/chat/completions", model: "deepseek-v4-1-flash-1017-uncensored" }
+    openrouter: { keyNames: ["OPENROUTER_API_KEY"], url: "https://openrouter.ai/api/v1/chat/completions", model: openRouterModel(task) },
+    anonrouter: { keyNames: ["ANONROUTER_API_KEY"], url: "https://api.anonrouter.ai/v1/chat/completions", model: anonRouterModel() },
+    openference: { keyNames: ["OPENFERENCE_API_KEY"], url: "https://api.openference.com/v1/chat/completions", model: openferenceModel() },
+    venice: { keyNames: ["VENICE_API_KEY"], url: "https://api.venice.ai/api/v1/chat/completions", model: envFirst(["VENICE_MODEL"]) || "venice-uncensored" },
+    oneaiapikey: { keyNames: ["ONEAIAPIKEY_API_KEY"], url: "https://api.oneaiapikey.com/v1/chat/completions", model: oneAIAPIKeyModel() }
   };
   const selected = providerConfig[name];
   if (!selected) { cleanup(); throw new Error("Provider is not in the free-only allowlist"); }
   const key = envFirst(selected.keyNames);
   if (!key) { cleanup(); throw new Error("Not configured"); }
-  if (name === "venice" && !flagEnabled("VENICE_FREE_ACCESS_ENABLED")) {
-    cleanup();
-    throw new Error("Venice is disabled until free API access is confirmed in its dashboard");
-  }
-  const model = name === "aihorde" ? await resolveAIHordeModel(key) : selected.model;
+  const model = selected.model;
   headers = {
     "Content-Type": "application/json", "Authorization": "Bearer " + key, "X-Title": "MahiCloud"
   };
   if (name === "openrouter") headers["HTTP-Referer"] = "https://github.com/mahimahfud-ui/Mahi-AI";
   // Shared free routes have smaller output budgets; keep them inside conservative limits.
-  const maxTokens = name === "anonrouter" ? 1024 : 4096;
+  const maxTokens = name === "anonrouter" ? 1024 : name === "oneaiapikey" ? 2048 : 4096;
   const streamMessages = chatMessages.map((message: any) => ({ ...message }));
   if (["openrouter", "openference", "anonrouter", "unorouter", "venice"].includes(name) &&
       attachments.some((item) => item.inline && item.base64 && item.mimeType.startsWith("image/"))) {
