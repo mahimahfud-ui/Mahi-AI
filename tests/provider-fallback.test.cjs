@@ -7,7 +7,7 @@ const setup = fs.readFileSync(require.resolve("../FREE_PROVIDER_SETUP.md"), "utf
 
 test("all seven requested server-side providers are enabled", () => {
   assert.match(edge, /const KNOWN_PROVIDERS = \["unorouter","openrouter","anonrouter","openference","venice","oneaiapikey","aihorde"\]/);
-  const configured = edge.slice(edge.indexOf("function providerIsConfigured"), edge.indexOf("type ProviderHealthSample"));
+  const configured = edge.slice(edge.indexOf("function providerSecretConfigured"), edge.indexOf("type ProviderHealthSample"));
   for (const provider of ["unorouter","openrouter","anonrouter","openference","venice","oneaiapikey","aihorde"]) {
     assert.ok(configured.includes('name === "' + provider + '"'), "missing provider " + provider);
   }
@@ -67,8 +67,8 @@ test("free model routes stay pinned to free IDs where the provider offers them",
 });
 
 test("Venice is excluded unless its separately metered API route is explicitly enabled", () => {
-  const configured = edge.slice(edge.indexOf("function providerIsConfigured"), edge.indexOf("type ProviderHealthSample"));
-  assert.match(configured, /name === "venice"\) return flagEnabled\("VENICE_API_ENABLED"\) && configuredSecret\(\["VENICE_API_KEY"\]\)/);
+  const configured = edge.slice(edge.indexOf("function providerSecretConfigured"), edge.indexOf("type ProviderHealthSample"));
+  assert.match(configured, /name === "venice"\) return flagEnabled\("VENICE_API_ENABLED"\) && providerSecretConfigured\(name\)/);
   assert.match(edge, /if \(name === "venice" && !flagEnabled\("VENICE_API_ENABLED"\)\)/);
   assert.match(edge, /"deepseek-v4-1-flash-1017-uncensored"/);
   assert.match(setup, /Venice API usage is metered separately/);
