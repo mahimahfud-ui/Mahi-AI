@@ -16,13 +16,15 @@ Add each key using the exact secret name below.
 
 | Priority | Provider | Supabase secret | Default model route |
 |---:|---|---|---|
-| 1 | UnoRouter | `UNOROUTER_API_KEY` | `glm-5.3:free` |
-| 2 | OpenRouter | `OPENROUTER_API_KEY` | `openrouter/free` |
-| 3 | AnonRouter | `ANONROUTER_API_KEY` | `anonrouter/free` |
-| 4 | Openference | `OPENFERENCE_API_KEY` | `DeepSeek-V4.1-Flash-1017-Free` |
-| 5 | One AI API Key | `ONEAIAPIKEY_API_KEY` | `qwen-qwen3.8-27b:free` |
-| 6 | AI Horde | `AI_HORDE_API_KEY` (optional) | Up to five online chat-worker models, discovered dynamically |
-| 7 | Venice AI | `VENICE_API_KEY` | `deepseek-v4-1-flash-1017-uncensored` (disabled unless explicitly enabled) |
+| 1 (opt-in) | Venice AI | `VENICE_API_KEY` + `VENICE_API_ENABLED=true` | `deepseek-v4-1-flash-1017-uncensored` |
+| 2 | UnoRouter | `UNOROUTER_API_KEY` | `glm-5.3:free` |
+| 3 | OpenRouter | `OPENROUTER_API_KEY` | `openrouter/free` |
+| 4 | AnonRouter | `ANONROUTER_API_KEY` | `anonrouter/free` |
+| 5 | Openference | `OPENFERENCE_API_KEY` | `DeepSeek-V4.1-Flash-1017-Free` |
+| 6 | One AI API Key | `ONEAIAPIKEY_API_KEY` | `qwen-qwen3.8-27b:free` |
+| 7 | AI Horde | `AI_HORDE_API_KEY` (optional) | Up to five online chat-worker models, discovered dynamically |
+
+When `VENICE_API_ENABLED=true` and `VENICE_API_KEY` is present, Venice is tried first for every prompt, then the remaining configured providers are used as fallbacks. The Venice API is separately metered; keep the opt-in disabled until you have reviewed the account's current API pricing.
 
 **Keep these keys private.** Do not paste them into this chat, GitHub, Render environment variables, `public/config.js`, HTML, or browser JavaScript. Supabase injects its own `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and service-role credentials into the Edge Function runtime; do not copy those into provider secrets.
 
