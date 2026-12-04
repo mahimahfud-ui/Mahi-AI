@@ -903,7 +903,7 @@ function anonRouterModel(): string {
 }
 function unoRouterModel(): string {
   const configured = envFirst(["UNOROUTER_MODEL"]);
-  return configured.endsWith(":free") ? configured : "glm-5.3:free";
+  return configured.endsWith(":free") ? configured : "agnes-2.0-flash:free";
 }
 function openferenceModel(): string {
   const configured = envFirst(["OPENFERENCE_MODEL"]);
