@@ -792,12 +792,23 @@ function providerSecretConfigured(name: string): boolean {
   if (name === "openference") return configuredSecret(["OPENFERENCE_API_KEY"]);
   if (name === "venice") return configuredSecret(["VENICE_API_KEY"]);
   if (name === "oneaiapikey") return configuredSecret(["ONEAIAPIKEY_API_KEY"]);
+  if (name === "gemini") return configuredSecret(["GEMINI_API_KEY", "GOOGLE_GEMINI_API_KEY"]);
+  if (name === "groq") return configuredSecret(["GROQ_API_KEY"]);
+  if (name === "nvidia") return configuredSecret(["NVIDIA_API_KEY", "NVIDIA_NIM_API_KEY"]);
+  if (name === "openai") return configuredSecret(["OPENAI_API_KEY"]);
+  if (name === "mistral") return configuredSecret(["MISTRAL_API_KEY"]);
+  if (name === "shannon") return configuredSecret(["SHANNON_API_KEY"]);
+  if (name === "deepseek") return configuredSecret(["DEEPSEEK_API_KEY"]);
+  if (name === "anthropic") return configuredSecret(["ANTHROPIC_API_KEY"]);
+  if (name === "cloudflare") return !!cloudflareApiToken();
   if (name === "aihorde") return configuredSecret(["AI_HORDE_API_KEY"]);
   return false;
 }
 function providerIsConfigured(name: string, _task = "general"): boolean {
-  if (name === "aihorde") return true; // AI Horde also supports its public anonymous key.
-  if (name === "venice") return flagEnabled("VENICE_API_ENABLED") && providerSecretConfigured(name);
+  // AI Horde also supports its official public anonymous key.
+  if (name === "aihorde") return true;
+  // Venice is included automatically when its API key exists; the user explicitly
+  // requested that every configured provider participate, including metered routes.
   return providerSecretConfigured(name);
 }
 
@@ -988,7 +999,7 @@ function providerOrder(
 ): string[] {
   // Prefer Venice's low-refusal model for all prompts when the owner has
   // explicitly enabled its metered API route; then fail over to the free routes.
-  const preferred = ["venice", "unorouter", "openrouter", "anonrouter", "openference", "oneaiapikey", "aihorde"];
+  const preferred = ["venice", "unorouter", "openrouter", "anonrouter", "openference", "oneaiapikey", "gemini", "groq", "deepseek", "mistral", "anthropic", "openai", "nvidia", "cloudflare", "shannon", "aihorde"];
   const configured = preferred.filter((name) => providerIsConfigured(name));
   if (!includeCoolingDown) return configured.filter((name) => !providerIsCoolingDown(name));
   // Exhaust healthy routes first, then give previously cooled-down routes one
@@ -1066,7 +1077,7 @@ type MahiAIAdminConfig = {
   blockedUsers?: string[]; maintenance?: { enabled: boolean; message: string };
   announcement?: string; templates?: { title: string; prompt: string }[];
 };
-const KNOWN_PROVIDERS = ["unorouter","openrouter","anonrouter","openference","venice","oneaiapikey","aihorde"];
+const KNOWN_PROVIDERS = ["unorouter","openrouter","anonrouter","openference","venice","oneaiapikey","gemini","groq","nvidia","openai","mistral","shannon","deepseek","anthropic","cloudflare","aihorde"];
 // Model aliases are disabled; routes follow the private priority order.
 const PUBLIC_MODEL_PROVIDERS: Record<string, string> = {};
 const ADMIN_CONFIG_ID = "global";
@@ -2337,26 +2348,33 @@ async function startProviderStream(name: string, messages: ChatMessage[], task: 
     openference: { keyNames: ["OPENFERENCE_API_KEY"], url: "https://api.openference.com/v1/chat/completions", model: openferenceModel() },
     venice: { keyNames: ["VENICE_API_KEY"], url: "https://api.venice.ai/api/v1/chat/completions", model: envFirst(["VENICE_MODEL"]) || "deepseek-v4-1-flash-1017-uncensored" },
     oneaiapikey: { keyNames: ["ONEAIAPIKEY_API_KEY"], url: "https://api.oneaiapikey.com/v1/chat/completions", model: oneAIAPIKeyModel() },
+    gemini: { keyNames: ["GEMINI_API_KEY", "GOOGLE_GEMINI_API_KEY"], url: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", model: envFirst(["GEMINI_CHAT_MODEL", "GEMINI_MODEL", "GOOGLE_GEMINI_MODEL"]) || "gemini-2.5-flash" },
+    groq: { keyNames: ["GROQ_API_KEY"], url: "https://api.groq.com/openai/v1/chat/completions", model: envFirst(["GROQ_MODEL"]) || "llama-3.3-70b-versatile" },
+    nvidia: { keyNames: ["NVIDIA_API_KEY", "NVIDIA_NIM_API_KEY"], url: "https://integrate.api.nvidia.com/v1/chat/completions", model: envFirst(["NVIDIA_MODEL", "NVIDIA_NIM_MODEL"]) || "meta/llama-3.3-70b-instruct" },
+    openai: { keyNames: ["OPENAI_API_KEY"], url: "https://api.openai.com/v1/chat/completions", model: envFirst(["OPENAI_MODEL"]) || "gpt-4.1-mini" },
+    mistral: { keyNames: ["MISTRAL_API_KEY"], url: "https://api.mistral.ai/v1/chat/completions", model: envFirst(["MISTRAL_MODEL"]) || "mistral-small-latest" },
+    shannon: { keyNames: ["SHANNON_API_KEY"], url: "https://api.shannon-ai.com/v1/chat/completions", model: envFirst(["SHANNON_MODEL"]) || "shannon-3-lite" },
+    deepseek: { keyNames: ["DEEPSEEK_API_KEY"], url: "https://api.deepseek.com/chat/completions", model: envFirst(["DEEPSEEK_MODEL"]) || "deepseek-chat" },
+    anthropic: { keyNames: ["ANTHROPIC_API_KEY"], url: "https://api.anthropic.com/v1/messages", model: envFirst(["ANTHROPIC_MODEL"]) || "claude-3-5-haiku-latest" },
+    cloudflare: { keyNames: ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_API_KEY", "Cloudflare"], url: "", model: envFirst(["CLOUDFLARE_MODEL", "CLOUDFLARE_WORKERS_AI_MODEL"]) || "@cf/meta/llama-3.3-70b-instruct-fp8-fast" },
     aihorde: { keyNames: ["AI_HORDE_API_KEY"], url: "https://oai.aihorde.net/v1/chat/completions", model: "" }
   };
   const selected = providerConfig[name];
-  if (!selected) { cleanup(); throw new Error("Provider is not in the free-only allowlist"); }
-  const key = name === "aihorde"
-    ? envFirst(selected.keyNames) || "0000000000"
-    : envFirst(selected.keyNames);
+  if (!selected) { cleanup(); throw new Error("Provider is not in the configured provider registry"); }
+  const key = name === "aihorde" ? envFirst(selected.keyNames) || "0000000000"
+    : name === "cloudflare" ? cloudflareApiToken() : envFirst(selected.keyNames);
   if (!key) { cleanup(); throw new Error("Not configured"); }
-  if (name === "venice" && !flagEnabled("VENICE_API_ENABLED")) {
-    cleanup();
-    throw new Error("Venice API route is disabled until the owner enables its metered usage");
+  if (name === "anthropic") {
+    headers = { "Content-Type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01" };
+  } else {
+    headers = { "Content-Type": "application/json", "Authorization": "Bearer " + key, "X-Title": "MahiCloud" };
   }
-  headers = {
-    "Content-Type": "application/json", "Authorization": "Bearer " + key, "X-Title": "MahiCloud"
-  };
   if (name === "openrouter") headers["HTTP-Referer"] = "https://github.com/mahimahfud-ui/Mahi-AI";
-  // AI Horde's anonymous/free allowance can shrink with queue pressure to 512 tokens.
-  const maxTokens = name === "aihorde" ? 512 : name === "anonrouter" ? 1024 : name === "oneaiapikey" ? 2048 : name === "openrouter" ? 2048 : 4096;
+  // AI Horde and the free relay lanes have deliberately bounded output budgets.
+  const maxTokens = name === "aihorde" ? 512 : name === "anonrouter" ? 1024 :
+    ["oneaiapikey", "openrouter"].includes(name) ? 2048 : 4096;
   const streamMessages = chatMessages.map((message: any) => ({ ...message }));
-  if (["openrouter", "openference", "anonrouter", "unorouter", "venice", "aihorde"].includes(name) &&
+  if (["openrouter", "openference", "anonrouter", "unorouter", "venice", "aihorde", "gemini", "groq", "nvidia", "openai", "mistral", "deepseek", "shannon", "cloudflare"].includes(name) &&
       attachments.some((item) => item.inline && item.base64 && item.mimeType.startsWith("image/"))) {
     const lastUserIndex = streamMessages.map((message: any) => message.role).lastIndexOf("user");
     if (lastUserIndex >= 0) {
@@ -2367,7 +2385,9 @@ async function startProviderStream(name: string, messages: ChatMessage[], task: 
       ];
     }
   }
-  url = selected.url;
+  url = name === "cloudflare"
+    ? "https://api.cloudflare.com/client/v4/accounts/" + encodeURIComponent(await resolveCloudflareAccountId(key)) + "/ai/v1/chat/completions"
+    : selected.url;
   const requiresVision = attachments.some((item) => item.inline && item.base64 && item.mimeType.startsWith("image/"));
   let modelCandidates = name === "unorouter" ? unoRouterModelCandidates() : [selected.model];
   const request = async (targetUrl: string, model: string): Promise<{ response: Response; controller: AbortController }> => {
@@ -2393,7 +2413,16 @@ async function startProviderStream(name: string, messages: ChatMessage[], task: 
               stream: true,
               horde: { context_fit: "truncate_oldest" }
             }
-          : { model, messages: streamMessages, temperature: 0.3, max_tokens: maxTokens, stream: true }),
+          : name === "anthropic"
+            ? {
+                model,
+                system: String(streamMessages.find((message: any) => message.role === "system")?.content || ""),
+                messages: streamMessages.filter((message: any) => message.role !== "system"),
+                temperature: 0.3,
+                max_tokens: maxTokens,
+                stream: true
+              }
+            : { model, messages: streamMessages, temperature: 0.3, max_tokens: maxTokens, stream: true }),
         signal: requestController.signal
       });
       return { response, controller: requestController };
@@ -2432,7 +2461,9 @@ async function startProviderStream(name: string, messages: ChatMessage[], task: 
         attempt = await request(directUrl, currentModel);
       }
       if (attempt.response.ok) {
-        const iterator = readOpenAIEventStream(attempt.response);
+        const iterator = name === "anthropic"
+          ? readAnthropicEventStream(attempt.response)
+          : readOpenAIEventStream(attempt.response);
         return { provider: name, iterator, cleanup };
       }
       lastReason = await readProviderError(attempt.response);
