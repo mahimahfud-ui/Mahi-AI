@@ -5,18 +5,14 @@ const fs = require("node:fs");
 const html = fs.readFileSync(require.resolve("../public/index.html"), "utf8");
 const edge = fs.readFileSync(require.resolve("../supabase/functions/mahi-ai-chat/index.ts"), "utf8");
 
-test("the production composer exposes a labeled Think option without a work-mode selector", () => {
+test("Think Mode remains available outside the attachment popover", () => {
   assert.match(html, /id="thinkMode"/);
   assert.match(html, /aria-pressed="false"/);
-  assert.match(html, /#thinkMode>span,#attach>\.tool-label,#savePrompt>\.tool-label,#mic>\.tool-label,#voiceMode>span\{display:inline!important/);
-  assert.doesNotMatch(html, /Choose a work mode|id="tMode"|id="taskModeMenu"|data-task-mode=/);
-});
-
-test("Think Mode is included in the chat request and user message state", () => {
+  assert.match(html, /setThinkModeEnabled\(!thinkModeEnabled\)/);
   assert.match(html, /think_mode: thinkModeEnabled/);
   assert.match(html, /think: thinkModeEnabled/);
-  assert.match(html, /setThinkModeEnabled\(!thinkModeEnabled\)/);
   assert.match(html, /button\.classList\.toggle\("on", thinkModeEnabled\)/);
+  assert.doesNotMatch(html, /Choose a work mode|id="tMode"|id="taskModeMenu"|data-task-mode=/);
 });
 
 test("Think Mode is available through Auto routing and compares every available route", () => {
@@ -28,53 +24,69 @@ test("Think Mode is available through Auto routing and compares every available 
   assert.match(edge, /FINAL SYNTHESIS/);
 });
 
-test("Think UI stays disabled while a request is running", () => {
-  assert.match(html, /\["#attach", "#mic", "#tTemp", "#thinkMode"\]/);
+test("Think and voice controls stay disabled appropriately while a request is running", () => {
+  assert.match(html, /\["#attach", "#toolCamera", "#toolMedia", "#toolConnectors", "#toolSkills", "#mic", "#tTemp", "#thinkMode"\]/);
+  assert.ok(html.includes('if (!SR) { const m = $("#mic"); m.disabled = true;'));
 });
 
-test("composer tool labels remain visible with accessible names and consistent icon sizing", () => {
-  assert.match(html, /id="thinkMode"[^>]*aria-label="Think Mode"/);
-  assert.match(html, /id="attach"[^>]*aria-label="Attach files"/);
-  assert.match(html, /id="savePrompt"[^>]*aria-label="Save composer text as a prompt"/);
-  assert.match(html, /id="mic"[^>]*aria-label="Voice input"/);
-  assert.match(html, /id="voiceMode"[^>]*aria-label="Start voice conversation"/);
-  assert.match(html, /#thinkMode>span,#attach>\.tool-label,#savePrompt>\.tool-label,#mic>\.tool-label,#voiceMode>span\{display:inline!important/);
-  assert.match(html, /#thinkMode,#attach,#savePrompt,#mic,#voiceMode\{[^}]*width:auto!important[^}]*height:36px!important/);
-  assert.match(html, /#thinkMode svg,#attach svg,#savePrompt svg,#mic svg,#voiceMode svg\{width:17px!important;height:17px!important/);
-  for (const label of ["Think", "Attach", "Save", "Voice", "Talk"]) {
-    assert.ok(html.includes(">" + label + "</span>"), "missing visible tool label " + label);
-  }
-});
-
-test("the plus button stays a plus while the labeled options expand in one flowing row", () => {
+test("the plus button opens a Grok-style vertical popover with exactly five labeled actions", () => {
   assert.match(html, /id="toolMenuToggle"[^>]*aria-expanded="false"[^>]*aria-controls="composerToolActions"/);
   assert.match(html, /<path d="M12 5v14M5 12h14"\/><\/svg><\/button>/);
+  assert.match(html, /id="composerToolActions" role="group" aria-label="Attachments and tools" aria-hidden="true" inert/);
+  const start = html.indexOf('id="composerToolActions"');
+  const end = html.indexOf("</div>", start);
+  const menu = html.slice(start, end);
+  const expected = ["toolCamera", "toolMedia", "attach", "toolConnectors", "toolSkills"];
+  for (const id of expected) assert.ok(menu.includes('id="' + id + '"'), "missing menu option " + id);
+  assert.equal((menu.match(/<button\b/g) || []).length, 5, "the popover should have exactly five actions");
+  for (const label of ["Camera", "Photo or Video", "Files", "Connectors", "Skills"]) {
+    assert.ok(menu.includes(">" + label + "</span>"), "missing visible action label " + label);
+  }
+  assert.match(html, /\.composer-tool-actions\{position:absolute;left:0;bottom:calc\(100% \+ 11px\)/);
+  assert.match(html, /\.composer-tool-menu\.is-open \.composer-tool-actions\{max-height:330px/);
+  assert.match(html, /\.composer-tool-actions>button\{display:flex!important;align-items:center!important;justify-content:flex-start!important/);
+  assert.match(html, /nth-child\(5\)\{transition-delay:145ms\}/);
   assert.match(html, /#toolMenuToggle svg\{[^}]*transform:none!important/);
   assert.doesNotMatch(html, /composer-tool-menu\.is-open #toolMenuToggle svg\{transform:rotate/);
-  assert.match(html, /\.composer-tool-menu\.is-open \.composer-tool-actions\{max-width:440px/);
-  assert.match(html, /nth-child\(5\)\{transition-delay:175ms\}/);
-  assert.match(html, /\[data-device=mobile\] \.composer-tool-actions \.tool-label\{display:inline!important\}/);
 });
 
-test("composer utility actions live inside one accessible expandable menu", () => {
-  assert.match(html, /id="composerToolMenu"/);
-  assert.match(html, /id="composerToolActions" aria-hidden="true" inert/);
-  const actionsStart = html.indexOf('id="composerToolActions"');
-  const actionsEnd = html.indexOf("</div>", actionsStart);
-  const actions = html.slice(actionsStart, actionsEnd);
-  for (const id of ["thinkMode", "attach", "savePrompt", "mic", "voiceMode"]) {
-    assert.ok(actions.includes('id="' + id + '"'), "missing composer menu option " + id);
-  }
-  assert.match(html, /setComposerToolMenuOpen\(!composerToolMenu\.classList\.contains\("is-open"\)\)/);
-  assert.match(html, /composerToolActions\.inert = !isOpen/);
-  assert.match(html, /event\.key === "Escape"/);
-  assert.match(html, /!composerToolMenu\.contains\(event\.target\)/);
+test("Camera, gallery media, and general files use separate native pickers", () => {
+  assert.match(html, /id="cameraFile" hidden accept="image\/\*,video\/\*" capture="environment"/);
+  assert.match(html, /id="mediaFile" multiple hidden accept="image\/\*,video\/\*"/);
+  assert.match(html, /id="file" multiple hidden accept="\.pdf,[^"]*image\/\*,audio\/\*,video\/\*"/);
+  assert.match(html, /bindComposerFilePicker\("toolCamera", "cameraFile"\)/);
+  assert.match(html, /bindComposerFilePicker\("toolMedia", "mediaFile"\)/);
+  assert.match(html, /bindComposerFilePicker\("attach", "file"\)/);
+  assert.match(html, /function bindComposerFilePicker\(triggerId, inputId\)/);
+  assert.match(html, /addFiles\(selected\)/);
 });
 
-test("selecting any composer tool closes the expanded menu without replacing its action", () => {
-  assert.match(html, /composerToolActions\.addEventListener\("click"/);
-  assert.match(html, /setComposerToolMenuOpen\(false, true\)/);
-  assert.match(html, /\$\("#attach"\)\.onclick = \(\) => \$\("#file"\)\.click\(\)/);
+test("Connectors and Skills have honest, working destinations", () => {
+  assert.match(html, /\$\("#toolConnectors"\)\.onclick = \(\) => toast\("Connectors are not available in MahiCloud yet\."\)/);
+  assert.match(html, /\$\("#toolSkills"\)\.onclick = \(\) => openPromptLibrary\(\)/);
+  assert.match(html, /const BUILTIN_PROMPTS = \[/);
+  assert.match(html, /function openPromptLibrary\(/);
+});
+
+test("microphone and voice conversation remain available beside Send", () => {
+  const rightStart = html.indexOf('<div class="tr">', html.indexOf('id="composerToolMenu"'));
+  const rightEnd = html.indexOf("</div>", rightStart);
+  const right = html.slice(rightStart, rightEnd);
+  assert.ok(right.includes('id="mic"'), "microphone should remain in the input bar");
+  assert.ok(right.includes('id="voiceMode"'), "voice conversation should remain in the input bar");
+  assert.ok(right.includes('id="send"'), "send button should remain in the input bar");
   assert.match(html, /\$\("#mic"\)\.onclick = toggleMic/);
   assert.match(html, /\$\("#voiceMode"\)\.onclick = toggleVoiceMode/);
+});
+
+test("the attachment popover is accessible and closes on selection, outside click, or Escape", () => {
+  assert.match(html, /setComposerToolMenuOpen\(!composerToolMenu\.classList\.contains\("is-open"\)\)/);
+  assert.match(html, /composerToolActions\.inert = !isOpen/);
+  assert.match(html, /composerToolActions\.setAttribute\("aria-hidden", String\(!isOpen\)\)/);
+  assert.match(html, /composerToolActions\.addEventListener\("click"/);
+  assert.match(html, /setComposerToolMenuOpen\(false, true\)/);
+  assert.match(html, /!composerToolMenu\.contains\(event\.target\)/);
+  assert.match(html, /event\.key === "Escape" && composerToolMenu\.classList\.contains\("is-open"\)/);
+  assert.match(html, /\.tl\{overflow:visible!important\}/);
+  assert.match(html, /@media\(prefers-reduced-motion:reduce\)\{\.composer-tool-actions/);
 });
