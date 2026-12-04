@@ -2355,7 +2355,7 @@ async function startProviderStream(name: string, messages: ChatMessage[], task: 
     mistral: { keyNames: ["MISTRAL_API_KEY"], url: "https://api.mistral.ai/v1/chat/completions", model: envFirst(["MISTRAL_MODEL"]) || "mistral-small-latest" },
     shannon: { keyNames: ["SHANNON_API_KEY"], url: "https://api.shannon-ai.com/v1/chat/completions", model: envFirst(["SHANNON_MODEL"]) || "shannon-3-lite" },
     deepseek: { keyNames: ["DEEPSEEK_API_KEY"], url: "https://api.deepseek.com/chat/completions", model: envFirst(["DEEPSEEK_MODEL"]) || "deepseek-chat" },
-    anthropic: { keyNames: ["ANTHROPIC_API_KEY"], url: "https://api.anthropic.com/v1/messages", model: envFirst(["ANTHROPIC_MODEL"]) || "claude-3-5-haiku-latest" },
+    anthropic: { keyNames: ["ANTHROPIC_API_KEY"], url: "https://api.anthropic.com/v1/messages", model: envFirst(["ANTHROPIC_MODEL"]) || "claude-haiku-5-5" },
     cloudflare: { keyNames: ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_API_KEY", "Cloudflare"], url: "", model: envFirst(["CLOUDFLARE_MODEL", "CLOUDFLARE_WORKERS_AI_MODEL"]) || "@cf/meta/llama-3.3-70b-instruct-fp8-fast" },
     aihorde: { keyNames: ["AI_HORDE_API_KEY"], url: "https://oai.aihorde.net/v1/chat/completions", model: "" }
   };
