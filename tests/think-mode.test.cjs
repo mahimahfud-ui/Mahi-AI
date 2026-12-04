@@ -5,10 +5,10 @@ const fs = require("node:fs");
 const html = fs.readFileSync(require.resolve("../public/index.html"), "utf8");
 const edge = fs.readFileSync(require.resolve("../supabase/functions/mahi-ai-chat/index.ts"), "utf8");
 
-test("the production composer exposes a standalone Think toggle without a work-mode selector", () => {
+test("the production composer exposes a labeled Think option without a work-mode selector", () => {
   assert.match(html, /id="thinkMode"/);
   assert.match(html, /aria-pressed="false"/);
-  assert.match(html, /#thinkMode>span,#attach>\.tool-label,#mic>\.tool-label,#voiceMode>span\{display:none!important\}/);
+  assert.match(html, /#thinkMode>span,#attach>\.tool-label,#savePrompt>\.tool-label,#mic>\.tool-label,#voiceMode>span\{display:inline!important/);
   assert.doesNotMatch(html, /Choose a work mode|id="tMode"|id="taskModeMenu"|data-task-mode=/);
 });
 
@@ -32,18 +32,32 @@ test("Think UI stays disabled while a request is running", () => {
   assert.match(html, /\["#attach", "#mic", "#tTemp", "#thinkMode"\]/);
 });
 
-test("Think and voice controls are icon-only, accessible, and use matching icon dimensions", () => {
-  assert.match(html, /id="thinkMode" aria-label="Think Mode"/);
-  assert.match(html, /id="mic" aria-label="Voice input"/);
-  assert.match(html, /id="voiceMode" aria-label="Start voice conversation"/);
-  assert.match(html, /#thinkMode>span,#attach>\.tool-label,#mic>\.tool-label,#voiceMode>span\{display:none!important\}/);
-  assert.match(html, /#thinkMode,#attach,#savePrompt,#mic,#voiceMode\{[^}]*width:36px!important[^}]*height:36px!important/);
-  assert.match(html, /#thinkMode svg,#attach svg,#savePrompt svg,#mic svg,#voiceMode svg\{width:18px!important;height:18px!important/);
+test("composer tool labels remain visible with accessible names and consistent icon sizing", () => {
+  assert.match(html, /id="thinkMode"[^>]*aria-label="Think Mode"/);
+  assert.match(html, /id="attach"[^>]*aria-label="Attach files"/);
+  assert.match(html, /id="savePrompt"[^>]*aria-label="Save composer text as a prompt"/);
+  assert.match(html, /id="mic"[^>]*aria-label="Voice input"/);
+  assert.match(html, /id="voiceMode"[^>]*aria-label="Start voice conversation"/);
+  assert.match(html, /#thinkMode>span,#attach>\.tool-label,#savePrompt>\.tool-label,#mic>\.tool-label,#voiceMode>span\{display:inline!important/);
+  assert.match(html, /#thinkMode,#attach,#savePrompt,#mic,#voiceMode\{[^}]*width:auto!important[^}]*height:36px!important/);
+  assert.match(html, /#thinkMode svg,#attach svg,#savePrompt svg,#mic svg,#voiceMode svg\{width:17px!important;height:17px!important/);
+  for (const label of ["Think", "Attach", "Save", "Voice", "Talk"]) {
+    assert.ok(html.includes(">" + label + "</span>"), "missing visible tool label " + label);
+  }
 });
 
-test("composer utility actions live inside one expandable icon menu", () => {
-  assert.match(html, /id="composerToolMenu"/);
+test("the plus button stays a plus while the labeled options expand in one flowing row", () => {
   assert.match(html, /id="toolMenuToggle"[^>]*aria-expanded="false"[^>]*aria-controls="composerToolActions"/);
+  assert.match(html, /<path d="M12 5v14M5 12h14"\/><\/svg><\/button>/);
+  assert.match(html, /#toolMenuToggle svg\{[^}]*transform:none!important/);
+  assert.doesNotMatch(html, /composer-tool-menu\.is-open #toolMenuToggle svg\{transform:rotate/);
+  assert.match(html, /\.composer-tool-menu\.is-open \.composer-tool-actions\{max-width:440px/);
+  assert.match(html, /nth-child\(5\)\{transition-delay:175ms\}/);
+  assert.match(html, /\[data-device=mobile\] \.composer-tool-actions \.tool-label\{display:inline!important\}/);
+});
+
+test("composer utility actions live inside one accessible expandable menu", () => {
+  assert.match(html, /id="composerToolMenu"/);
   assert.match(html, /id="composerToolActions" aria-hidden="true" inert/);
   const actionsStart = html.indexOf('id="composerToolActions"');
   const actionsEnd = html.indexOf("</div>", actionsStart);
@@ -51,8 +65,6 @@ test("composer utility actions live inside one expandable icon menu", () => {
   for (const id of ["thinkMode", "attach", "savePrompt", "mic", "voiceMode"]) {
     assert.ok(actions.includes('id="' + id + '"'), "missing composer menu option " + id);
   }
-  assert.match(html, /\.composer-tool-menu\.is-open \.composer-tool-actions\{max-width:200px/);
-  assert.match(html, /nth-child\(5\)\{transition-delay:175ms\}/);
   assert.match(html, /setComposerToolMenuOpen\(!composerToolMenu\.classList\.contains\("is-open"\)\)/);
   assert.match(html, /composerToolActions\.inert = !isOpen/);
   assert.match(html, /event\.key === "Escape"/);
