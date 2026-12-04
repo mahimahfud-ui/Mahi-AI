@@ -50,3 +50,12 @@ Puter docs: https://docs.puter.com/AI/
 ## After adding keys
 
 Both `mahi-ai-chat` and `mahi-ai-live-token` are already deployed to the new project. Add the provider secrets below to activate each route. No provider API keys are required in the frontend. A provider is eligible for automatic routing only after its matching secret exists (and Venice's opt-in flag is true).
+
+
+## GitHub Actions automatic deploy
+
+The repository workflow also uses a separate GitHub Actions secret named `SUPABASE_ACCESS_TOKEN`. Its current value can authenticate to Supabase, but this token currently receives HTTP 403 when the workflow tries to list/deploy functions in the new project. Replace it with a Personal Access Token scoped to this project and granted Edge Functions read/write permission, then save it in:
+
+https://github.com/mahimahfud-ui/Mahi-AI/settings/secrets/actions
+
+Create a token from https://supabase.com/dashboard/account/tokens. This token is for deployment only; it is not an AI provider key and must not be added to the browser configuration. The functions are already deployed manually, so this affects future automatic deployments only.
