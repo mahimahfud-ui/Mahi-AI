@@ -904,7 +904,7 @@ function anonRouterModel(): string {
 }
 function unoRouterModel(): string {
   const configured = envFirst(["UNOROUTER_MODEL"]);
-  return configured.endsWith(":free") ? configured : "agnes-2.0-flash:free";
+  return configured.endsWith(":free") ? configured : "glm-5.3:free";
 }
 function openferenceModel(): string {
   const configured = envFirst(["OPENFERENCE_MODEL"]);
@@ -1881,7 +1881,7 @@ async function callProvider(
   systemOverride?: string
 ): Promise<{ text: string; provider: string }> {
   // Stream all provider calls, including Openference which requires stream=true on free models.
-  const stream = await startProviderStream(name, messages, task, [], timeoutMs, systemOverride || "");
+  const stream = await startProviderStream(name, messages, task, [], timeoutMs, "", systemOverride || "");
   let answer = "";
   try {
     while (true) {
@@ -2113,7 +2113,7 @@ async function* readAnthropicEventStream(response: Response): AsyncGenerator<str
   }
 }
 
-async function startProviderStream(name: string, messages: ChatMessage[], task: string, attachments: PreparedAttachment[] = [], timeoutMs = 25000, adminInstructionContext = ""): Promise<ProviderStream> {
+async function startProviderStream(name: string, messages: ChatMessage[], task: string, attachments: PreparedAttachment[] = [], timeoutMs = 25000, adminInstructionContext = "", systemOverride = ""): Promise<ProviderStream> {
   const controller = new AbortController();
   const totalTimer = setTimeout(() => controller.abort(), timeoutMs);
   const cleanup = () => { clearTimeout(totalTimer); controller.abort(); };
@@ -2122,7 +2122,7 @@ async function startProviderStream(name: string, messages: ChatMessage[], task: 
   let body: Record<string, unknown> = {};
 
   const chatMessages: any[] = [
-    { role: "system", content: systemPrompt(task, name, adminInstructionContext) },
+    { role: "system", content: systemOverride || systemPrompt(task, name, adminInstructionContext) },
     ...messages.map((message) => ({ role: message.role, content: message.content }))
   ];
   const providerConfig: Record<string, { keyNames: string[]; url: string; model: string }> = {
