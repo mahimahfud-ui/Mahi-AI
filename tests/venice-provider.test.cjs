@@ -16,6 +16,6 @@ test("Venice is preferred for adult-sensitive requests but remains an explicit m
   const order = edge.slice(edge.indexOf("function providerOrder"), edge.indexOf("function applyProviderPrefs"));
   assert.match(order, /isPornRelatedPrompt\(prompt\)/);
   assert.match(order, /\["venice", "unorouter", "openrouter"/);
-  assert.match(setup, /API inference consumes separately metered credits/);
+  assert.match(setup, /each API call consumes API credits at the model's rate/);
   assert.match(setup, /not included in a Venice web plan/);
 });
