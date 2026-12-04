@@ -828,6 +828,9 @@ function providerCooldownUntilFromError(reason: string): number {
     if (Number.isFinite(resetAt) && resetAt > Date.now()) return resetAt;
     return Date.now() + 24 * 60 * 60_000;
   }
+  const retryAfter = message.match(/retry[-_ ]after[^0-9]{0,20}(\d{1,5})/i);
+  if (retryAfter) return Date.now() + Math.min(3600, Math.max(1, Number(retryAfter[1]))) * 1000;
+  if (/free_consent_required|consent required/.test(message)) return Date.now() + 6 * 60 * 60_000;
   if (/\b401\b|\b403\b|invalid api key|authentication failed|rejected the api key/.test(message)) return Date.now() + 5 * 60_000;
   if (/\b402\b|insufficient.{0,50}(?:balance|credits?)|(?:balance|credits?).{0,50}insufficient/.test(message)) return Date.now() + 60 * 60_000;
   if (/\b429\b|free_lane_busy|free_capacity_exhausted|quota|rate limit|too many requests|resource.?exhausted/.test(message)) return Date.now() + 60_000;
@@ -1820,7 +1823,8 @@ async function fetchPublicApiContext(prompt: string, task: string): Promise<stri
 async function readProviderError(response: Response): Promise<string> {
   try {
     const body = await response.text();
-    return response.status + " " + body.slice(0, 500);
+    const retryAfter = response.headers.get("retry-after");
+    return response.status + " " + body.slice(0, 500) + (retryAfter ? " Retry-After: " + retryAfter : "");
   } catch (_) { return "Provider request failed with status " + response.status; }
 }
 async function openAICompatible(provider: string, url: string, key: string, model: string, messages: ChatMessage[], extraHeaders: Record<string, string> = {}, timeoutMs = 45000, systemOverride?: string): Promise<string> {
@@ -2727,7 +2731,6 @@ async function generateTaskModeAnswer(
     "[" + mode.toUpperCase() + " MODE — INDEPENDENT DRAFT]\nAnswer the user's request independently while following the selected mode instructions above. Check accuracy, completeness and relevant edge cases. Preserve the requested language and format. Never invent facts, citations, or tool use. Do not reveal hidden chain-of-thought or mention this internal provider comparison."
   ].filter(Boolean).join("\n\n");
   const candidates: Array<{ provider: string; text: string }> = [];
-  let completed = 0;
   sendStatus("Think mode · comparing possible answers and checking important details…");
   await Promise.all(available.map(async (provider) => {
     let stream: ProviderStream | null = null;
@@ -2749,8 +2752,8 @@ async function generateTaskModeAnswer(
       answer = answer.trim();
       if (!answer) throw new Error("Provider returned an empty response");
       if (isNoReliableAnswer(answer)) throw new Error("Provider did not return a usable answer");
-      candidates.push({ provider, text: answer.length > 5200
-        ? answer.slice(0, 4500) + "\n[Candidate excerpt shortened for cross-model review.]\n" + answer.slice(-500)
+      candidates.push({ provider, text: answer.length > 12000
+        ? answer.slice(0, 10000) + "\n[Middle section omitted from this review copy.]\n" + answer.slice(-1500)
         : answer });
       rememberProviderSuccess(provider);
       recordProviderOutcome(provider, true, Date.now() - started);
@@ -2770,7 +2773,6 @@ async function generateTaskModeAnswer(
       }
     } finally {
       if (stream) { try { stream.cleanup(); } catch (_) {} activeStreams.delete(stream); }
-      completed += 1;
       if (!isCancelled()) sendStatus("Think mode · reviewing the information…");
     }
   }));
@@ -2829,7 +2831,9 @@ async function generateTaskModeAnswer(
       if (stream) { try { stream.cleanup(); } catch (_) {} activeStreams.delete(stream); }
     }
   }
-  return { provider: candidates[0].provider, text: candidates[0].text, providers: providersUsed };
+  // Think mode promises a comparative synthesis rather than the first raw draft.
+  // If every synthesis route fails, return no answer so the normal retry message is shown.
+  return null;
 }
 
 async function streamChatResponse(
@@ -2953,7 +2957,6 @@ async function streamChatResponse(
           const providerBudget = Math.max(5000, Math.min(maxAttemptMs, remaining - 6000));
           const provider = available[index];
           const providerStartedAt = Date.now();
-          let attemptStreamed = false;
           sseEvent(controller, encoder, {
             type: "status",
             message: index === 0
@@ -3078,9 +3081,7 @@ async function streamChatResponse(
         }
         }
         if (cancelled) return;
-        // A reviewer rejection is not the same as every model being down.
-        // For ordinary chats, show the best real draft instead of a dead-end apology.
-        // High-impact topics (medical, legal, money, emergency, weapons) still fail closed.
+        // A rejected candidate is not shown; the loop continues to the next eligible route.
         if (!chosen && bestDraft && bestDraft.text.trim().length >= 20 && !shouldFailClosedWhenReviewUnavailable(originalPrompt)) {
           chosen = { provider: bestDraft.provider, text: bestDraft.text, reviewer: null };
           logStructured("warn", "provider_answer_used_unverified", {
