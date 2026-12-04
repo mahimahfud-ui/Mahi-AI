@@ -26,10 +26,10 @@ MahiCloud starts new visitors in a private Supabase anonymous workspace. The **C
 1. In [Google Cloud Auth Clients](https://console.cloud.google.com/auth/clients), create an OAuth Client ID with application type **Web application**.
 2. Add this Authorized JavaScript origin: `https://mahi-ai-kdm2.onrender.com`.
 3. Add this Authorized redirect URI in Google Cloud:
-   `https://shwqsljicmhflnvjqjah.supabase.co/auth/v1/callback`
-4. In [Supabase Google Provider settings](https://supabase.com/dashboard/project/shwqsljicmhflnvjqjah/auth/providers?provider=Google), enable Google and paste the Google Client ID and Client Secret. Save them in Supabase only; never put the Client Secret in GitHub or browser code.
+   `https://husydmiujigyonlxbuuj.supabase.co/auth/v1/callback`
+4. In [Supabase Google Provider settings](https://supabase.com/dashboard/project/husydmiujigyonlxbuuj/auth/providers?provider=Google), enable Google and paste the Google Client ID and Client Secret. Save them in Supabase only; never put the Client Secret in GitHub or browser code.
 5. In Supabase Authentication security settings, enable **manual identity linking**. Supabase requires this for converting an anonymous user to a permanent OAuth-linked user.
-6. In [Supabase URL Configuration](https://supabase.com/dashboard/project/shwqsljicmhflnvjqjah/auth/url-configuration), keep the Site URL as `https://mahi-ai-kdm2.onrender.com` and add `https://mahi-ai-kdm2.onrender.com/**` to the Redirect URLs allow list. For local development, also add `http://localhost:3000/**` and `http://127.0.0.1:3000/**` only while needed.
+6. In [Supabase URL Configuration](https://supabase.com/dashboard/project/husydmiujigyonlxbuuj/auth/url-configuration), keep the Site URL as `https://mahi-ai-kdm2.onrender.com` and add `https://mahi-ai-kdm2.onrender.com/**` to the Redirect URLs allow list. For local development, also add `http://localhost:3000/**` and `http://127.0.0.1:3000/**` only while needed.
 
 The Supabase Google callback URL is the Google OAuth redirect URI. The MahiCloud Render URL is the post-auth redirect destination. These are two different URLs and both must be configured in their respective consoles.
 
@@ -47,28 +47,20 @@ The Supabase Google callback URL is the Google OAuth redirect URI. The MahiCloud
 - Frontend: static HTML/CSS/JavaScript in `public/`.
 - Authentication and data: Supabase Auth guest sessions and Postgres tables with Row Level Security.
 - AI backend: Supabase Edge Function `mahi-ai-chat`. Provider selection happens on the server; the UI never receives the provider name or API key.
-- Providers supported by the server-side chat router: UnoRouter, OpenRouter, AnonRouter, Openference, Venice AI, and One AI API Key. Provider keys remain in Supabase Edge Function secrets and are never sent to the browser. Normal chat tries one provider at a time; Think Mode compares one independent answer from each available configured route before producing one response. Provider identities, quota failures, and partial drafts are hidden from the chat UI.
+- Providers supported by the server-side chat router include the legacy Supabase provider set (Gemini, Groq, NVIDIA, OpenAI, Venice, Mistral, Shannon, DeepSeek, Anthropic, Cloudflare, OpenRouter) and the additional routes UnoRouter, AnonRouter, Openference, and One AI API Key. A route is eligible only when its matching server-side secret is present (AI Horde also has an anonymous fallback). Provider keys remain in Supabase Edge Function secrets and are never sent to the browser. Normal chat tries one provider at a time; Think Mode compares one independent answer from each available configured route before producing one response. Provider identities, quota failures, and partial drafts are hidden from the chat UI.
 - Hosting: Node 18+; `npm start` serves the frontend. `render.yaml` configures Render to deploy commits on `main`.
 
 ## Supabase setup
 
 The database schema is in `supabase/migrations/20261204151258_mahi_ai_core_schema.sql`. It has already been applied to the connected Supabase project as the migration `mahi_ai_core_schema`.
 
-1. Open the [Supabase project](https://supabase.com/dashboard/project/shwqsljicmhflnvjqjah).
+1. Open the [Supabase project](https://supabase.com/dashboard/project/husydmiujigyonlxbuuj).
 2. In **Authentication → Sign In / Providers**, enable **Anonymous Sign-Ins**. Guest chats are tied to the browser session; clearing site data or changing devices loses access to that guest account.
 3. Open **Edge Functions → Secrets** and add provider keys. Keys must be added there, not to GitHub or `public/config.js`.
 
-Use the exact six secret names, provider links, billing notes, and routing behaviour in [FREE_PROVIDER_SETUP.md](FREE_PROVIDER_SETUP.md). Add provider keys under the Supabase project's **Project Settings → Edge Functions → Secrets**. Do not add API keys to the frontend, Render environment, or GitHub source.
+Use the provider secret names, provider links, billing notes, and routing behaviour in [FREE_PROVIDER_SETUP.md](FREE_PROVIDER_SETUP.md). Add provider keys under the Supabase project's **Project Settings → Edge Functions → Secrets**. Do not add API keys to the frontend, Render environment, or GitHub source.
 
-The chat router uses only free-model identifiers:
-- UnoRouter: `glm-5.3:free`.
-- OpenRouter: `openrouter/free`.
-- AnonRouter: `anonrouter/free`; enable Anonymous/Free Models for the account first.
-- Openference: `DeepSeek-V4.1-Flash-1017-Free` with streaming enabled.
-- Venice: `deepseek-v4-1-flash-1017-uncensored`; API inference is separately metered and requires the owner-only `VENICE_API_ENABLED=true` opt-in.
-- One AI API Key: `qwen-qwen3.8-27b:free`.
-
-Free routes have shared daily limits, eligibility requirements and changing model availability. Venice API calls are metered separately. The application does not change a free model to a paid model as an emergency fallback.
+Free relay routes keep their configured free model IDs. Legacy direct API providers use their own configured model variables or safe defaults. Paid/metered provider keys can incur usage charges when enabled; all keys remain server-side in Supabase. Think Mode asks every configured and admin-enabled route for an independent candidate, then synthesizes one final answer.
 
 Image generation remains a separate optional feature and may have different pricing. It is disabled by default; enable a paid image route only after reviewing that provider's pricing and account limits.
 
