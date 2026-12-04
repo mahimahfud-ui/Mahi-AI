@@ -863,7 +863,8 @@ function providerCooldownUntilFromError(reason: string, _provider = ""): number 
   if (dailyLimit) {
     const providerResetMatch = message.match(/(?:resets_at|reset_at|resetat)\s*[:=]\s*["']?([^,"'\s}]+)/i);
     const providerReset = parseReset(providerResetMatch?.[1]);
-    if (providerReset) return providerReset + 1000;
+    if (providerReset) return providerReset;
+    if (resetAt) return resetAt;
     const nextUtcMidnight = Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth(), new Date(now).getUTCDate() + 1, 0, 2, 0);
     return Math.max(now + 60_000, nextUtcMidnight);
   }
@@ -881,7 +882,9 @@ function providerCooldownUntilFromError(reason: string, _provider = ""): number 
   if (retryUntil) return retryUntil;
   if (/\b401\b|\b403\b|invalid api key|authentication failed|rejected the api key/.test(message)) return now + 15 * 60_000;
   if (/\b402\b|insufficient.{0,50}(?:balance|credits?)|(?:balance|credits?).{0,50}insufficient|billing limit|pre_consume_token_quota_failed/.test(message)) return now + 6 * 60 * 60_000;
-  if (/\b429\b|quota|rate limit|too many requests|resource.?exhausted/.test(message)) return now + 30_000;
+  if (/\b429\b|quota|rate limit|too many requests|resource.?exhausted/.test(message)) {
+    return _provider === "unorouter" ? now + 60_000 : now + 30_000;
+  }
   if (/\b404\b|model not found|model .*unavailable/.test(message)) return now + 2 * 60_000;
   if (/\b5\d\d\b|timeout|network error|temporarily unavailable|connection timeout|stream ended before completion marker/.test(message)) return now + 15_000;
   return 0;
