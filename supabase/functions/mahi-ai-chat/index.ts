@@ -943,6 +943,7 @@ type MahiAIAdminConfig = {
 };
 const KNOWN_PROVIDERS = ["openrouter","openference","anonrouter","unorouter","aihorde","venice"];
 // Model aliases are disabled; routes below are explicitly free-only.
+const PUBLIC_MODEL_PROVIDERS: Record<string, string> = {};
 let providerRotation = 0;
 const ADMIN_CONFIG_ID = "global";
 const ADMIN_CONFIG_CACHE_TTL_MS = 10000;
@@ -2116,7 +2117,7 @@ async function startProviderStream(name: string, messages: ChatMessage[], task: 
   const controller = new AbortController();
   const totalTimer = setTimeout(() => controller.abort(), timeoutMs);
   const cleanup = () => { clearTimeout(totalTimer); controller.abort(); };
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  let headers: Record<string, string> = { "Content-Type": "application/json" };
   let url = "";
   let body: Record<string, unknown> = {};
 
@@ -2141,7 +2142,7 @@ async function startProviderStream(name: string, messages: ChatMessage[], task: 
     throw new Error("Venice is disabled until free API access is confirmed in its dashboard");
   }
   const model = name === "aihorde" ? await resolveAIHordeModel(key) : selected.model;
-  const headers: Record<string, string> = {
+  headers = {
     "Content-Type": "application/json", "Authorization": "Bearer " + key, "X-Title": "MahiCloud"
   };
   if (name === "openrouter") headers["HTTP-Referer"] = "https://github.com/mahimahfud-ui/Mahi-AI";
