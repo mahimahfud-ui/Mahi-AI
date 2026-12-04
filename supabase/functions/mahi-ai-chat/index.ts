@@ -3132,8 +3132,11 @@ async function streamChatResponse(
   }
   const hasInlineAttachments = attachments.some((item) => item.inline && item.base64);
   const hasInlineImages = attachments.some((item) => item.inline && item.base64 && item.mimeType.startsWith("image/"));
-  await loadPersistedProviderCooldowns();
-  const routingConfig = await getCachedMahiAIAdminConfig();
+  // Fetch independent routing state concurrently so DB latency is not additive.
+  const [, routingConfig] = await Promise.all([
+    loadPersistedProviderCooldowns(),
+    getCachedMahiAIAdminConfig()
+  ]);
   const fixedProvider = selectedModel ? PUBLIC_MODEL_PROVIDERS[selectedModel] : "";
   // Include configured routes even when they have a persisted cooldown. Healthy
   // routes run first; cooldown routes are retried last before final failure.
