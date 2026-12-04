@@ -79,7 +79,8 @@ const cooldownEnd = edge.indexOf("\nasync function persistProviderCooldown", coo
 assert.ok(cooldownStart >= 0 && cooldownEnd > cooldownStart, "provider cooldown classifier must exist");
 const cooldownSource = edge.slice(cooldownStart, cooldownEnd)
   .replace("reason: string, _provider = \"\"", "reason, _provider = \"\"")
-  .replace(/: (?:string|number|unknown)\b/g, "");
+  .replace(/: (?:string|number|unknown)\b/g, "")
+  .replace(/: any\b/g, "");
 const providerCooldownUntilFromError = vm.runInNewContext("(" + cooldownSource + ")", { Date });
 
 test("honours OpenRouter's exact free-tier per-minute reset timestamp", () => {
