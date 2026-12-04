@@ -2933,7 +2933,7 @@ function positionComposerToolActions() {
   const viewportWidth = Math.max(1, viewport && viewport.width || document.documentElement.clientWidth || window.innerWidth);
   const viewportHeight = Math.max(1, viewport && viewport.height || window.innerHeight);
   const margin = 10;
-  const width = Math.max(180, Math.min(258, viewportWidth - margin * 2));
+  const width = Math.max(120, Math.min(258, viewportWidth - margin * 2));
   const fullHeight = Math.max(1, composerToolActions.scrollHeight);
   const spaceAbove = Math.max(0, anchor.top - viewportTop - margin);
   const spaceBelow = Math.max(0, viewportTop + viewportHeight - anchor.bottom - margin);
