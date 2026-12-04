@@ -55,3 +55,22 @@ test("the plus menu exposes all five actions in a body-level responsive popover"
   assert.ok(html.includes("!composerToolActions.contains(event.target)"));
   assert.ok(html.includes("body > .composer-tool-actions.is-portal-open"));
 });
+
+
+test("composer tool actions use a consistent premium icon system and staggered entrance motion", () => {
+  for (const id of ["toolCamera", "toolMedia", "attach", "toolConnectors", "toolSkills"]) {
+    const index = html.indexOf('id="' + id + '"');
+    const buttonStart = html.lastIndexOf("<button", index);
+    const buttonEnd = html.indexOf("</button>", index) + "</button>".length;
+    const button = html.slice(buttonStart, buttonEnd);
+    assert.match(button, /class="composer-tool-icon"/, id + " has a dedicated icon well");
+    assert.match(button, /<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"/, id + " uses a consistent outline SVG");
+  }
+  assert.match(html, /composerToolActions\.dataset\.placement = openAbove \? "above" : "below"/);
+  assert.match(html, /composerToolPopoverInAbove/);
+  assert.match(html, /composerToolPopoverInBelow/);
+  assert.match(html, /composerToolActionIn/);
+  assert.match(html, /nth-child\(5\).*animation-delay: 215ms/s);
+  assert.match(html, /prefers-reduced-motion: reduce/);
+  assert.match(html, /#composerToolMenu\.is-open #toolMenuToggle svg/);
+});
