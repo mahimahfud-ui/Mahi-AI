@@ -95,6 +95,17 @@ test("recognizes OpenRouter's free-tier daily limit as a daily cooldown", () => 
   assert.ok(cooldown >= nextUtcMidnight - 2_000);
 });
 
+test("preserves provider stream error details for cooldown classification", () => {
+  assert.match(edge, /Provider stream returned an error: /);
+  const before = Date.now();
+  const cooldown = providerCooldownUntilFromError(
+    'Provider stream returned an error: {"code":"daily_limit_free"}',
+    "oneaiapikey"
+  );
+  const nextUtcMidnight = Date.UTC(new Date(before).getUTCFullYear(), new Date(before).getUTCMonth(), new Date(before).getUTCDate() + 1, 0, 2, 0);
+  assert.ok(cooldown >= nextUtcMidnight - 2_000);
+});
+
 test("honours numeric Retry-After values", () => {
   const before = Date.now();
   const cooldown = providerCooldownUntilFromError("429 upstream busy Retry-After: 12", "unorouter");
