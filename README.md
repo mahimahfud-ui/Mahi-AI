@@ -61,11 +61,11 @@ The database schema is in `supabase/migrations/20261204151258_mahi_ai_core_schem
 Use the exact six secret names, provider links, billing notes, and routing behaviour in [FREE_PROVIDER_SETUP.md](FREE_PROVIDER_SETUP.md). Add provider keys under the Supabase project's **Project Settings → Edge Functions → Secrets**. Do not add API keys to the frontend, Render environment, or GitHub source.
 
 The chat router uses only free-model identifiers:
-- UnoRouter: `agnes-2.0-flash:free`.
+- UnoRouter: `glm-5.3:free`.
 - OpenRouter: `openrouter/free`.
 - AnonRouter: `anonrouter/free`; enable Anonymous/Free Models for the account first.
 - Openference: `DeepSeek-V4.1-Flash-1017-Free` with streaming enabled.
-- Venice: `venice-uncensored`; API inference consumes separately metered credits and is not included in a Venice web plan.
+- Venice: `deepseek-v4-1-flash-1017-uncensored`; API inference is separately metered and requires the owner-only `VENICE_API_ENABLED=true` opt-in.
 - One AI API Key: `qwen-qwen3.8-27b:free`.
 
 Free routes have shared daily limits, eligibility requirements and changing model availability. Venice API calls are metered separately. The application does not change a free model to a paid model as an emergency fallback.
@@ -111,7 +111,7 @@ Temporary chats intentionally do not write Workspace files or task events. Guest
 - Images, PDFs, audio, and video (inline media total up to 12 MB) route to Gemini multimodal input. Any file type can be selected and uploaded, but unsupported binary types may only pass their name/type unless their contents can be extracted.
 - Requests to generate or edit an image are disabled by default to prevent accidental paid API calls. Set `ENABLE_PAID_IMAGE_GENERATION=true` in Supabase Edge Function Secrets only when you accept possible charges. The route tries Gemini, then Grok, then OpenAI for configured keys. Set `OPENAI_IMAGE_MODEL` or `XAI_IMAGE_MODEL` to override the respective model. Generated images are stored privately and shown through expiring signed links.
 - Google's Gemini 3.1 Flash Image API model has no free tier. Image generation still depends on provider account access, model availability, quota, and billing status.
-- Chat routing: normal mode tries one configured provider at a time and silently continues when a route fails or explicitly cannot answer. Think Mode obtains independent candidate answers from all configured providers that are currently available, then produces one synthesized response. Failed drafts and provider quota details are never shown to end users. Image generation remains a separate optional feature with its own account pricing and eligibility.
+- Chat routing: normal mode tries one configured provider at a time and silently continues when a route fails or explicitly cannot answer. Think Mode requests independent candidate answers from every configured route not in cooldown (sequentially to respect single-concurrency free lanes), then synthesizes one response. Failed drafts and provider quota details are never shown to end users. Image generation remains a separate optional feature with its own account pricing and eligibility.
 
 ## Deploy the Edge Function
 
@@ -136,7 +136,7 @@ The root `render.yaml` targets the `main` branch and sets auto-deploy to commit.
 
 ## Free-tier notes
 
-The router is best-effort: it buffers each provider response and falls back on errors, timeouts, empty output, or known truncation. Ordinary chat uses a 60-second overall provider budget with shorter per-provider attempts; research, tool execution, and attachment requests retain a longer budget. A configured paid-provider key makes that provider eligible as a fallback, so monitor pricing and balance. OpenRouter non-free model overrides still require `ENABLE_PAID_FALLBACK=true`; image-generation APIs require `ENABLE_PAID_IMAGE_GENERATION=true`.
+The router is best-effort: it buffers provider drafts and falls back on errors, timeouts, empty output, provider-declared inability to answer, or truncation. Ordinary chat tries one eligible provider at a time; Think mode gathers candidate answers from every eligible configured route and synthesizes one final answer. Provider cooldowns persist in Supabase across Edge Function restarts. Venice API calls are separately metered and remain disabled until the owner explicitly opts in. The text-chat router never silently switches a free route to a paid model.
 
 ## Security
 
@@ -148,7 +148,7 @@ The router is best-effort: it buffers each provider response and falls back on e
 - CORS does not use a wildcard: it allows this app's HTTPS Render hosts matching `mahi-ai*.onrender.com`, HTTP(S) localhost/127.0.0.1/IPv6-loopback on any port, and the explicit defaults. For a custom frontend domain, set `MAHI_AI_ALLOWED_ORIGINS` to a comma-separated list of exact origins, including scheme and optional port, without paths or trailing slashes. These custom origins extend (rather than replace) the defaults.
 - Rejected origins receive only a safe error response with their origin echoed for CORS visibility; every non-preflight request from a rejected origin still stops with `403 Origin not allowed` before authentication or database work. The frontend distinguishes offline, CORS/origin rejection, and likely function reachability problems.
 - Provider keys remain in Supabase Edge Function secrets and must never be placed in GitHub or browser files.
-- Provider cooldowns skip routes that recently hit a daily limit, rate limit, temporary capacity issue, authentication error, or model outage. Cooldowns are held inside a warm Edge Function isolate and reset after a cold start.
+- Provider cooldowns skip routes that recently hit a daily limit, rate limit, temporary capacity issue, authentication error, or model outage. Cooldowns are stored in the service-role-only Supabase table `mahi_ai_provider_cooldowns`, so daily-limit state survives Edge Function cold starts.
 - This rate limit is per guest-user ID, not a complete anti-abuse system: anonymous sessions can be recreated. Add a trusted gateway/IP-level limit or require verified accounts before treating it as a hard quota.
 - Guest accounts do not carry across browsers or devices unless users later link a sign-in identity.
 
