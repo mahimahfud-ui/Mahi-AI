@@ -23,7 +23,7 @@ test("Think Mode is available through Auto routing and compares every available 
   assert.match(edge, /const requestedTaskMode: TaskMode =/);
   assert.match(edge, /requestedTaskMode === "think"/);
   assert.match(edge, /generateTaskModeAnswer\(taskMode, available/);
-  assert.match(edge, /for \(const provider of available\)/);
+  assert.match(edge, /for \(let providerIndex = 0; providerIndex < available\.length; providerIndex\+\+\)/);
   assert.match(edge, /CANDIDATE ANSWER/);
   assert.match(edge, /FINAL SYNTHESIS/);
 });
