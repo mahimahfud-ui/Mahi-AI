@@ -26,7 +26,7 @@ test("Think Mode is available through Auto routing and compares every available 
 
 test("Think and voice controls stay disabled appropriately while a request is running", () => {
   assert.match(html, /\["#attach", "#toolCamera", "#toolMedia", "#toolConnectors", "#toolSkills", "#mic", "#tTemp", "#thinkMode"\]/);
-  assert.match(html, /if \(!SR\) \{ const m = \$("#mic"\); m\.disabled = true/);
+  assert.ok(html.includes('if (!SR) { const m = $("#mic"); m.disabled = true;'));
 });
 
 test("the plus button opens a Grok-style vertical popover with exactly five labeled actions", () => {
