@@ -2789,8 +2789,20 @@ function isProviderNonAnswer(value: string): boolean {
   const text = String(value || "").trim();
   if (!text || text.includes("[[MAHICLOUD_CANNOT_ANSWER]]")) return true;
   if (text.length > 700) return false;
-  return /^(?:(?:i'?m sorry[,.: ]*)?(?:i (?:do not|don't|cannot|can't) (?:know|answer|help with (?:that|this)|verify)|i (?:do not|don't) have (?:enough|the required|access to|any) (?:information|context|data)|as an ai language model|i am unable to answer)(?:\b|[.:, ])/i.test(text) ||
-    /^(?:আমি (?:জানি না|উত্তর দিতে পারছি না|নিশ্চিত নই|এ বিষয়ে তথ্য দিতে পারছি না)|আমার কাছে (?:যথেষ্ট|প্রয়োজনীয়) তথ্য নেই|এ বিষয়ে আমার কাছে তথ্য নেই)/u.test(text);
+  const lower = text.toLowerCase();
+  const englishAbstentions = [
+    "i don't know", "i do not know", "i cannot answer", "i can't answer",
+    "i'm unable to answer", "i am unable to answer", "i don't have enough information",
+    "i do not have enough information", "i don't have the required information",
+    "as an ai language model"
+  ];
+  const banglaAbstentions = [
+    "আমি জানি না", "আমি উত্তর দিতে পারছি না", "আমি নিশ্চিত নই",
+    "এ বিষয়ে তথ্য দিতে পারছি না", "আমার কাছে যথেষ্ট তথ্য নেই",
+    "আমার কাছে প্রয়োজনীয় তথ্য নেই", "এ বিষয়ে আমার কাছে তথ্য নেই"
+  ];
+  return englishAbstentions.some((prefix) => lower.startsWith(prefix)) ||
+    banglaAbstentions.some((prefix) => text.startsWith(prefix));
 }
 
 async function streamChatResponse(
