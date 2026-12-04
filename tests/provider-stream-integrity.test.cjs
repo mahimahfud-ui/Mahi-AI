@@ -12,7 +12,8 @@ const streamStart = edge.indexOf("async function* readOpenAIEventStream(");
 const streamEnd = edge.indexOf("\nasync function* readGeminiEventStream", streamStart);
 assert.ok(streamStart >= 0 && streamEnd > streamStart, "OpenAI SSE reader must exist");
 const streamSource = edge.slice(streamStart, streamEnd)
-  .replace(": AsyncGenerator<string, void, unknown>", "");
+  .replace(": AsyncGenerator<string, void, unknown>", "")
+  .replace("response: Response", "response");
 const readOpenAIEventStream = vm.runInNewContext("(" + streamSource + ")", {
   TextDecoder,
   Response
@@ -75,7 +76,8 @@ const cooldownStart = edge.indexOf("function providerCooldownUntilFromError(");
 const cooldownEnd = edge.indexOf("\nasync function persistProviderCooldown", cooldownStart);
 assert.ok(cooldownStart >= 0 && cooldownEnd > cooldownStart, "provider cooldown classifier must exist");
 const cooldownSource = edge.slice(cooldownStart, cooldownEnd)
-  .replace("reason: string, _provider = \"\"", "reason, _provider = \"\"");
+  .replace("reason: string, _provider = \"\"", "reason, _provider = \"\"")
+  .replace(/: (?:string|number|unknown)\\b/g, "");
 const providerCooldownUntilFromError = vm.runInNewContext("(" + cooldownSource + ")", { Date });
 
 test("honours OpenRouter's exact free-tier per-minute reset timestamp", () => {
