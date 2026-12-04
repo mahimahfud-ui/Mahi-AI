@@ -790,7 +790,7 @@ function providerIsConfigured(name: string, _task = "general"): boolean {
   if (name === "openrouter") return configuredSecret(["OPENROUTER_API_KEY"]);
   if (name === "anonrouter") return configuredSecret(["ANONROUTER_API_KEY"]);
   if (name === "openference") return configuredSecret(["OPENFERENCE_API_KEY"]);
-  if (name === "venice") return configuredSecret(["VENICE_API_KEY"]);
+  if (name === "venice") return flagEnabled("VENICE_API_ENABLED") && configuredSecret(["VENICE_API_KEY"]);
   if (name === "oneaiapikey") return configuredSecret(["ONEAIAPIKEY_API_KEY"]);
   return false;
 }
@@ -818,34 +818,81 @@ function recordProviderOutcome(name: string, success: boolean, elapsedMs: number
   });
 }
 
-function providerCooldownMs(reason: string, _provider = ""): number {
+function providerCooldownUntilFromError(reason: string, _provider = ""): number {
   const message = reason.toLowerCase();
-  if (/daily[_ -]?(?:limit|quota|usage|capacity|requests?)|daily_usage_exceeded|daily_limit_free|free-models-per-day|tokens? per day|requests? per day|per-day quota|free_daily_capacity/.test(message)) {
+  const dailyLimit = /daily[_ -]?(?:limit|quota|usage|capacity|requests?)|daily_usage_exceeded|daily_limit_free|free-models-per-day|tokens? per day|requests? per day|per-day quota|free_daily_capacity|daily quota/.test(message);
+  if (dailyLimit) {
     const resetMatch = message.match(/(?:resets_at|reset_at|resetat)\s*[:=]\s*["']?([^,"'\s}]+)/i);
     const providerReset = resetMatch?.[1] ? Date.parse(resetMatch[1]) : NaN;
-    if (Number.isFinite(providerReset) && providerReset > Date.now()) {
-      return Math.max(60_000, providerReset - Date.now() + 30_000);
-    }
+    if (Number.isFinite(providerReset) && providerReset > Date.now()) return providerReset + 30_000;
     const now = new Date();
     const reset = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, 0, 2, 0);
-    return Math.max(60_000, reset - Date.now());
+    return Math.max(Date.now() + 60_000, reset);
   }
-  if (/free_lane_busy|concurrent.{0,30}(?:limit|request)|too many concurrent/.test(message)) return 45_000;
-  if (/\b401\b|\b403\b|invalid api key|authentication failed|rejected the api key/.test(message)) return 5 * 60_000;
-  if (/\b402\b|insufficient.{0,50}(?:balance|credits?)|(?:balance|credits?).{0,50}insufficient|billing limit|pre_consume_token_quota_failed/.test(message)) return 30 * 60_000;
-  if (/\b429\b|quota|rate limit|too many requests|resource.?exhausted/.test(message)) return 30_000;
-  if (/\b404\b|model not found|model .*unavailable/.test(message)) return 2 * 60_000;
-  if (/\b5\d\d\b|timeout|network error|temporarily unavailable|connection timeout/.test(message)) return 15_000;
+  const retryAfterMatch = message.match(/retry[-_ ]after[^0-9]{0,20}(\d{1,5})/i);
+  if (retryAfterMatch) return Date.now() + Math.min(3600, Math.max(1, Number(retryAfterMatch[1]))) * 1000;
+  if (/free_consent_required|consent required/.test(message)) return Date.now() + 6 * 60 * 60_000;
+  if (/free_lane_busy|concurrent.{0,30}(?:limit|request)|too many concurrent/.test(message)) return Date.now() + 45_000;
+  if (/\b401\b|\b403\b|invalid api key|authentication failed|rejected the api key/.test(message)) return Date.now() + 5 * 60_000;
+  if (/\b402\b|insufficient.{0,50}(?:balance|credits?)|(?:balance|credits?).{0,50}insufficient|billing limit|pre_consume_token_quota_failed/.test(message)) return Date.now() + 30 * 60_000;
+  if (/\b429\b|quota|rate limit|too many requests|resource.?exhausted/.test(message)) return Date.now() + 30_000;
+  if (/\b404\b|model not found|model .*unavailable/.test(message)) return Date.now() + 2 * 60_000;
+  if (/\b5\d\d\b|timeout|network error|temporarily unavailable|connection timeout/.test(message)) return Date.now() + 15_000;
   return 0;
 }
 
+async function persistProviderCooldown(name: string, until: number, category: string): Promise<void> {
+  try {
+    await rest("mahi_ai_provider_cooldowns?on_conflict=provider", {
+      method: "POST",
+      headers: { Prefer: "resolution=merge-duplicates" },
+      body: JSON.stringify({
+        provider: name,
+        cooldown_until: new Date(until).toISOString(),
+        cooldown_reason: category,
+        updated_at: new Date().toISOString()
+      })
+    });
+  } catch (_) {}
+}
+
+async function clearPersistedProviderCooldown(name: string): Promise<void> {
+  try {
+    await rest("mahi_ai_provider_cooldowns?provider=eq." + encodeURIComponent(name), { method: "DELETE" });
+  } catch (_) {}
+}
+
+async function loadPersistedProviderCooldowns(): Promise<void> {
+  try {
+    const response = await rest("mahi_ai_provider_cooldowns?select=provider,cooldown_until");
+    if (!response.ok) return;
+    const rows = await response.json();
+    if (!Array.isArray(rows)) return;
+    for (const row of rows) {
+      if (typeof row?.provider !== "string" || !KNOWN_PROVIDERS.includes(row.provider)) continue;
+      const until = Date.parse(String(row.cooldown_until || ""));
+      if (Number.isFinite(until) && until > Date.now()) providerCooldownUntil.set(row.provider, until);
+      else if (Number.isFinite(until)) void clearPersistedProviderCooldown(row.provider);
+    }
+  } catch (_) {}
+}
+
 function rememberProviderFailure(name: string, reason: string): void {
-  const delay = providerCooldownMs(reason, name);
-  if (delay) providerCooldownUntil.set(name, Date.now() + delay);
+  const until = providerCooldownUntilFromError(reason, name);
+  if (!until) return;
+  providerCooldownUntil.set(name, until);
+  const lower = reason.toLowerCase();
+  const category = /daily_usage_exceeded|daily_limit_free|free-models-per-day|daily quota|per-day quota|daily limit|tokens? per day/.test(lower)
+    ? "daily_limit"
+    : /401|403|invalid api key|authentication/.test(lower) ? "authentication"
+    : /429|quota|rate limit|free_lane_busy|free_capacity_exhausted/.test(lower) ? "rate_limit"
+    : "temporary";
+  void persistProviderCooldown(name, until, category);
 }
 
 function rememberProviderSuccess(name: string): void {
   providerCooldownUntil.delete(name);
+  void clearPersistedProviderCooldown(name);
 }
 
 function providerIsCoolingDown(name: string): boolean {
@@ -905,7 +952,7 @@ function anonRouterModel(): string {
 }
 function unoRouterModel(): string {
   const configured = envFirst(["UNOROUTER_MODEL"]);
-  return configured.endsWith(":free") ? configured : "agnes-2.0-flash:free";
+  return configured.endsWith(":free") ? configured : "glm-5.3:free";
 }
 function openferenceModel(): string {
   const configured = envFirst(["OPENFERENCE_MODEL"]);
@@ -1773,7 +1820,8 @@ async function fetchPublicApiContext(prompt: string, task: string): Promise<stri
 async function readProviderError(response: Response): Promise<string> {
   try {
     const body = await response.text();
-    return response.status + " " + body.slice(0, 500);
+    const retryAfter = response.headers.get("retry-after");
+    return response.status + " " + body.slice(0, 500) + (retryAfter ? " Retry-After: " + retryAfter : "");
   } catch (_) { return "Provider request failed with status " + response.status; }
 }
 async function openAICompatible(provider: string, url: string, key: string, model: string, messages: ChatMessage[], extraHeaders: Record<string, string> = {}, timeoutMs = 45000, systemOverride?: string): Promise<string> {
@@ -2128,13 +2176,17 @@ async function startProviderStream(name: string, messages: ChatMessage[], task: 
     openrouter: { keyNames: ["OPENROUTER_API_KEY"], url: "https://openrouter.ai/api/v1/chat/completions", model: openRouterModel(task) },
     anonrouter: { keyNames: ["ANONROUTER_API_KEY"], url: "https://api.anonrouter.ai/v1/chat/completions", model: anonRouterModel() },
     openference: { keyNames: ["OPENFERENCE_API_KEY"], url: "https://api.openference.com/v1/chat/completions", model: openferenceModel() },
-    venice: { keyNames: ["VENICE_API_KEY"], url: "https://api.venice.ai/api/v1/chat/completions", model: envFirst(["VENICE_MODEL"]) || "venice-uncensored" },
+    venice: { keyNames: ["VENICE_API_KEY"], url: "https://api.venice.ai/api/v1/chat/completions", model: envFirst(["VENICE_MODEL"]) || "deepseek-v4-1-flash-1017-uncensored" },
     oneaiapikey: { keyNames: ["ONEAIAPIKEY_API_KEY"], url: "https://api.oneaiapikey.com/v1/chat/completions", model: oneAIAPIKeyModel() }
   };
   const selected = providerConfig[name];
   if (!selected) { cleanup(); throw new Error("Provider is not in the free-only allowlist"); }
   const key = envFirst(selected.keyNames);
   if (!key) { cleanup(); throw new Error("Not configured"); }
+  if (name === "venice" && !flagEnabled("VENICE_API_ENABLED")) {
+    cleanup();
+    throw new Error("Venice API route is disabled until the owner enables it");
+  }
   const model = selected.model;
   headers = {
     "Content-Type": "application/json", "Authorization": "Bearer " + key, "X-Title": "MahiCloud"
@@ -2654,13 +2706,8 @@ async function independentlyReviewAnswer(
   return { answer: "", reviewer: lastReviewer, verdict: "retry" };
 }
 
-function allProvidersFailedMessage(prompt: string, _failures: string[] = []): string {
-  const source = String(prompt || "");
-  const banglish = /\b(?:ami|amar|tumi|apni|ki|koro|korbe|parbo|parbe|hobe|nai|lagbe|kibhabe|keno|bujhte|bolo|dao|daw|ache|hoy|hocche|chai|jante chai)\b/i.test(source);
-  const isBangla = /[\u0980-\u09FF]/.test(source) || banglish;
-  return isBangla
-    ? "এই মুহূর্তে উত্তর তৈরি করা যাচ্ছে না। আবার চেষ্টা করো।"
-    : "I couldn't complete that just now. Please try again.";
+function allProvidersFailedMessage(_prompt: string, _failures: string[] = []): string {
+  return "Try again.";
 }
 
 type TaskModeResult = { provider: string; text: string; providers: string[] };
@@ -2703,8 +2750,8 @@ async function generateTaskModeAnswer(
       if (isCancelled()) return null;
       answer = answer.trim();
       if (!answer || isProviderNonAnswer(answer)) throw new Error("Provider could not complete the request");
-      candidates.push({ provider, text: answer.length > 5200
-        ? answer.slice(0, 4500) + "\n[Candidate excerpt shortened for cross-model review.]\n" + answer.slice(-500)
+      candidates.push({ provider, text: answer.length > 12000
+        ? answer.slice(0, 10000) + "\n[Middle section omitted from this review copy.]\n" + answer.slice(-1500)
         : answer });
       rememberProviderSuccess(provider);
       recordProviderOutcome(provider, true, Date.now() - started);
@@ -2834,6 +2881,7 @@ async function streamChatResponse(
   }
   const hasInlineAttachments = attachments.some((item) => item.inline && item.base64);
   const hasInlineImages = attachments.some((item) => item.inline && item.base64 && item.mimeType.startsWith("image/"));
+  await loadPersistedProviderCooldowns();
   const routingConfig = await getCachedMahiAIAdminConfig();
   const fixedProvider = selectedModel ? PUBLIC_MODEL_PROVIDERS[selectedModel] : "";
   const orderedProviders = providerOrder(task, hasInlineAttachments, hasInlineImages, displayUserText, thinkMode || taskMode !== "auto");
