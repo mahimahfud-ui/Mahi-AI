@@ -15,7 +15,7 @@ Add these secret names exactly as written. Keep keys in Supabase secrets only; d
 | OpenRouter | `OPENROUTER_API_KEY` | `openrouter/free`; any custom override must end in `:free` |
 | Openference | `OPENFERENCE_API_KEY` | `DeepSeek-V4.1-Flash-1017-Free`; calls stream because free models require `stream: true` |
 | AnonRouter | `ANONROUTER_API_KEY` | `anonrouter/free`; enable Anonymous/free models in the AnonRouter dashboard first |
-| UnoRouter | `UNOROUTER_API_KEY` | `agnes-2.0-flash:free`; custom model overrides must end in `:free` |
+| UnoRouter | `UNOROUTER_API_KEY` | `glm-5.3:free`; custom model overrides must end in `:free` |
 | AI Horde | `AI_HORDE_API_KEY` | Automatically selects a currently listed online chat model from the Horde API |
 | Venice AI | `VENICE_API_KEY` | `deepseek-v4-1-flash-1017-uncensored`; also requires `VENICE_FREE_ACCESS_ENABLED=true` |
 
