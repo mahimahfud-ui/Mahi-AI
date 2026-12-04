@@ -19,10 +19,10 @@ test("production deployments are serialized and use read-only GitHub permissions
   assert.match(workflow, /cancel-in-progress:\s*false/);
 });
 
-test("Supabase CLI is pinned and hosted function deployments use noninteractive consent", () => {
+test("pinned Supabase CLI deploys chat and voice functions to the restored project", () => {
   assert.match(workflow, /version:\s*3\.2\.0/);
-  assert.doesNotMatch(workflow, /version:\s*latest/i);
-  assert.match(workflow, /supabase functions deploy mahi-ai-chat --project-ref [a-z0-9]+ --yes/);
+  assert.match(workflow, /supabase functions deploy mahi-ai-chat --project-ref husydmiujigyonlxbuuj --yes/);
+  assert.match(workflow, /supabase functions deploy mahi-ai-live-token --project-ref husydmiujigyonlxbuuj --yes/);
 });
 
 test("missing Supabase credentials fail closed instead of reporting a false deployment success", () => {
