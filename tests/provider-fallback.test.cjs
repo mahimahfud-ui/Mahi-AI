@@ -97,8 +97,10 @@ test("provider cooldowns persist beyond a warm Edge Function isolate", () => {
 
 test("provider failure messages stay generic and do not expose quota or provider details", () => {
   const start = edge.indexOf("function allProvidersFailedMessage");
-  const end = edge.indexOf("\ntype TaskModeResult", start);
+  const end = edge.indexOf("\\ntype TaskModeResult", start);
   const message = edge.slice(start, end);
-  assert.match(message, /return "Try again\."/);
-  assert.doesNotMatch(message, /quota|credits|provider|API key|billing/i);
+  assert.match(message, /return "Try again\\\."/);
+  const userFacingText = message.match(/return "([^"]+)"/)?.[1] || "";
+  assert.equal(userFacingText, "Try again.");
+  assert.doesNotMatch(userFacingText, /quota|credits|provider|API key|billing/i);
 });
