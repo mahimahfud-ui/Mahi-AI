@@ -118,6 +118,13 @@ test("keeps UnoRouter fallback restricted to documented free model IDs", () => {
   assert.match(edge, /status === 429/);
 });
 
+test("optional Cloudflare Gateway network failures fall back to the direct provider endpoint", () => {
+  assert.match(edge, /const activeControllers = new Set<AbortController>\(\)/);
+  assert.match(edge, /cloudflare_gateway_connection_fallback/);
+  assert.match(edge, /attempt = await request\(directUrl, currentModel\)/);
+  assert.match(edge, /Math\.min\(10_000, remaining\)/);
+});
+
 test("Auto and Think modes share provider time more fairly and reserve synthesis time", () => {
   assert.match(edge, /const reserveForFallbacks = Math\.min\(6000 \* Math\.max\(0, providersLeft - 1\), Math\.floor\(remaining \* 0\.25\)\)/);
   assert.match(edge, /const synthesisReserveMs = Math\.min\(45_000, Math\.max\(18_000, Math\.floor\(totalBudgetMs \* 0\.25\)\)\)/);
