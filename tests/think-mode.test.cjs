@@ -87,6 +87,9 @@ test("the attachment popover is accessible and closes on selection, outside clic
   assert.match(html, /setComposerToolMenuOpen\(false, true\)/);
   assert.match(html, /!composerToolMenu\.contains\(event\.target\)/);
   assert.match(html, /event\.key === "Escape" && composerToolMenu\.classList\.contains\("is-open"\)/);
-  assert.match(html, /\.tl\{overflow:visible!important\}/);
+  assert.match(html, /#composer \.tools,#composer \.tl\{overflow:visible!important\}/);
+  assert.match(html, /#composer \.composer-tool-menu\{position:relative;z-index:90/);
+  assert.match(html, /#composer \.composer-tool-menu\.is-open \.composer-tool-actions\{max-height:280px;overflow:visible\}/);
+  assert.match(html, /\[data-device=mobile\] #composer \.tl\{overflow:visible!important;overflow-x:visible!important;overflow-y:visible!important\}/);
   assert.match(html, /@media\(prefers-reduced-motion:reduce\)\{\.composer-tool-actions/);
 });
