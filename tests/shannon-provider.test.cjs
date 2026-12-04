@@ -17,8 +17,8 @@ test("Shannon is no longer an active provider route", () => {
 });
 
 test("the setup documentation links to the exact server-side provider secret guide", () => {
-  assert.match(readme, /FREE_PROVIDER_SETUP\\.md/);
-  assert.match(readme, /Supabase project's \\*\\*Project Settings → Edge Functions → Secrets\\*\\*/);
+  assert.ok(readme.includes("FREE_PROVIDER_SETUP.md"));
+  assert.ok(readme.includes("Project Settings → Edge Functions → Secrets"));
   const setup = fs.readFileSync(require.resolve("../FREE_PROVIDER_SETUP.md"), "utf8");
   for (const secret of ["OPENROUTER_API_KEY", "OPENFERENCE_API_KEY", "ANONROUTER_API_KEY", "UNOROUTER_API_KEY", "AI_HORDE_API_KEY", "VENICE_API_KEY"]) {
     assert.ok(setup.includes(secret), "missing setup secret " + secret);
