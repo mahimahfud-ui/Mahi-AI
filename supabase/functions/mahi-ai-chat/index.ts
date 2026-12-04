@@ -2686,7 +2686,7 @@ async function generateTaskModeAnswer(
     let stream: ProviderStream | null = null;
     const started = Date.now();
     try {
-      if (isCancelled()) return;
+      if (isCancelled()) return null;
       stream = await startProviderStream(provider, messages, task, attachments, candidateTimeoutMs, candidateContext);
       activeStreams.add(stream);
       let answer = "";
@@ -2698,7 +2698,7 @@ async function generateTaskModeAnswer(
           if (answer.length > 80000) throw new Error("Provider response exceeded the supported response size");
         }
       }
-      if (isCancelled()) return;
+      if (isCancelled()) return null;
       answer = answer.trim();
       if (!answer || isProviderNonAnswer(answer)) throw new Error("Provider could not complete the request");
       candidates.push({ provider, text: answer.length > 5200
@@ -2787,7 +2787,7 @@ function isProviderNonAnswer(value: string): boolean {
   const text = String(value || "").trim();
   if (!text || text.includes("[[MAHICLOUD_CANNOT_ANSWER]]")) return true;
   if (text.length > 700) return false;
-  return /^(?:(?:i'?m sorry[,.: ]*)?(?:i (?:do not|don't|cannot|can't) (?:know|answer|help with (?:that|this)|verify)|i (?:do not|don't) have (?:enough|the required|access to|any) (?:information|context|data)|as an ai language model|i am unable to answer)(?:\\b|[.:, ])/i.test(text) ||
+  return /^(?:(?:i'?m sorry[,.: ]*)?(?:i (?:do not|don't|cannot|can't) (?:know|answer|help with (?:that|this)|verify)|i (?:do not|don't) have (?:enough|the required|access to|any) (?:information|context|data)|as an ai language model|i am unable to answer)(?:\b|[.:, ])/i.test(text) ||
     /^(?:আমি (?:জানি না|উত্তর দিতে পারছি না|নিশ্চিত নই|এ বিষয়ে তথ্য দিতে পারছি না)|আমার কাছে (?:যথেষ্ট|প্রয়োজনীয়) তথ্য নেই|এ বিষয়ে আমার কাছে তথ্য নেই)/u.test(text);
 }
 
