@@ -2,6 +2,10 @@
 
 MahiCloud currently uses seven server-side chat routes. Add API keys only in Supabase Edge Function Secrets. Provider keys never enter the browser or Render frontend. AI Horde can also run with its public anonymous key when no personal key is configured.
 
+## MahiCloud guest-session prerequisite
+
+MahiCloud creates a temporary Supabase Auth user with the official `signInAnonymously()` flow. In the project dashboard, open [Authentication → Sign In / Providers](https://supabase.com/dashboard/project/shwqsljicmhflnvjqjah/auth/providers) and enable **Allow anonymous sign-ins**. Without that project-level toggle, Supabase returns HTTP 422 `anonymous_provider_disabled`; changing CORS or Edge Function secrets cannot fix that response. The app reports this exact error instead of showing a misleading origin warning.
+
 ## Add the provider API keys
 
 Open the target Supabase project's Edge Function secrets page:
