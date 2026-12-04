@@ -5,7 +5,7 @@ const fs = require("node:fs");
 const backend = fs.readFileSync(require.resolve("../supabase/functions/mahi-ai-chat/index.ts"), "utf8");
 const adminControl = fs.readFileSync(require.resolve("../public/admin-control.js"), "utf8");
 const migration = fs.readFileSync(
-  require.resolve("../supabase/migrations/20261027030000_disable_per_user_request_caps.sql"),
+  require.resolve("../supabase/migrations/20261204151318_disable_per_user_request_caps.sql"),
   "utf8"
 );
 
