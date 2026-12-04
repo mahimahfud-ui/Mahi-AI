@@ -31,7 +31,8 @@ test("the browser uses automatic routing and no longer exposes work-mode request
   const end = html.indexOf("\nfunction ", start + 20);
   const send = html.slice(start, end);
   assert.ok(start >= 0 && end > start);
-  assert.doesNotMatch(send, /task_mode|think_mode|taskMode/);
+  assert.doesNotMatch(send, /task_mode|taskMode/);
+  assert.match(send, /think_mode: thinkModeEnabled/);
   assert.doesNotMatch(html, /TASK_MODES|taskModeMenu|id="tMode"/);
   assert.match(edge, /const requestedTaskMode: TaskMode =/);
   assert.match(edge, /: "auto"\);/);
