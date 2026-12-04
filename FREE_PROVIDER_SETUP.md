@@ -1,8 +1,8 @@
 # MahiCloud API provider setup
 
-MahiCloud currently uses exactly these six server-side chat routes. Add API keys only in Supabase Edge Function Secrets. Provider keys never enter the browser or Render frontend.
+MahiCloud currently uses seven server-side chat routes. Add API keys only in Supabase Edge Function Secrets. Provider keys never enter the browser or Render frontend. AI Horde can also run with its public anonymous key when no personal key is configured.
 
-## Add the six API keys
+## Add the provider API keys
 
 Open the target Supabase project's Edge Function secrets page:
 
@@ -16,19 +16,21 @@ Add each key using the exact secret name below.
 | 2 | OpenRouter | `OPENROUTER_API_KEY` | `openrouter/free` |
 | 3 | AnonRouter | `ANONROUTER_API_KEY` | `anonrouter/free` |
 | 4 | Openference | `OPENFERENCE_API_KEY` | `DeepSeek-V4.1-Flash-1017-Free` |
-| 5 | Venice AI | `VENICE_API_KEY` | `deepseek-v4-1-flash-1017-uncensored` (disabled unless explicitly enabled) |
-| 6 | One AI API Key | `ONEAIAPIKEY_API_KEY` | `qwen-qwen3.8-27b:free` |
+| 5 | One AI API Key | `ONEAIAPIKEY_API_KEY` | `qwen-qwen3.8-27b:free` |
+| 6 | AI Horde | `AI_HORDE_API_KEY` (optional) | Up to five online chat-worker models, discovered dynamically |
+| 7 | Venice AI | `VENICE_API_KEY` | `deepseek-v4-1-flash-1017-uncensored` (disabled unless explicitly enabled) |
 
 **Keep these keys private.** Do not paste them into this chat, GitHub, Render environment variables, `public/config.js`, HTML, or browser JavaScript. Supabase injects its own `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and service-role credentials into the Edge Function runtime; do not copy those into provider secrets.
 
-## The six key pages
+## Provider key sources
 
 1. [UnoRouter Tokens](https://unorouter.com/en/token) — copy the inference API key, not the separate account-access token. The account-access token is intended for account management and cannot submit chat-completion requests.
 2. [OpenRouter API keys](https://openrouter.ai/workspaces/default/keys) — the app uses the free model router. Only free model IDs are accepted.
 3. [AnonRouter API keys](https://anonrouter.ai/home/api-keys) — sign in and enable Anonymous / Free Models in the account's Privacy settings before using the free lane.
 4. [Openference tokens](https://openference.com/user/tokens) — the free model requires streaming. The current free promotion for `DeepSeek-V4.1-Flash-1017-Free` is listed through **December 31, 2026 UTC**; availability after that date is not guaranteed.
-5. [Venice API key](https://venice.ai/settings/api?create_key=true) — Venice API usage is metered separately from the Venice web/mobile plan. A Pro/Max app plan does not include API usage. Adding `VENICE_API_KEY` alone does not activate the route. The owner must separately add `VENICE_API_ENABLED=true` in Supabase only after confirming the model's current API price and free/paid allowance for this account. It remains disabled by default to avoid accidental API charges.
-6. [One AI API Key](https://oneaiapikey.com/console/keys) — the router uses the exact model ID `qwen-qwen3.8-27b:free`. The free allowance is account-wide and shared across free model IDs; its documented limits include a daily request allowance and one concurrent free-lane request. A busy/free-lane or daily-limit response makes the route cool down before the next attempt.
+5. [One AI API Key](https://oneaiapikey.com/console/keys) — the router uses the exact model ID `qwen-qwen3.8-27b:free`. The free allowance is account-wide and shared across free model IDs; its documented limits include a daily request allowance and one concurrent free-lane request. A busy/free-lane or daily-limit response makes the route cool down before the next attempt.
+6. AI Horde — a personal key is optional. Sign in at [AI Horde](https://aihorde.net/) and use the account's API key if you want account attribution and its priority. Without `AI_HORDE_API_KEY`, MahiCloud automatically uses the official anonymous key `0000000000`. Anonymous requests have the lowest queue priority.
+7. [Venice API key](https://venice.ai/settings/api?create_key=true) — Venice API usage is metered separately from the Venice web/mobile plan. A Pro/Max app plan does not include API usage. Adding `VENICE_API_KEY` alone does not activate the route. The owner must separately add `VENICE_API_ENABLED=true` in Supabase only after confirming the model's current API price and free/paid allowance for this account. It remains disabled by default to avoid accidental API charges.
 
 ## Provider-specific free-tier and privacy notes
 
@@ -38,13 +40,14 @@ Add each key using the exact secret name below.
 - **Openference:** the completion endpoint is `https://api.openference.com/v1/chat/completions`; the default free route needs `stream: true`. Its current free promotion is time-limited and may change.
 - **Venice AI:** the completion endpoint is `https://api.venice.ai/api/v1/chat/completions`. API calls consume separately metered API credits at the selected model's rate. The route is opt-in via `VENICE_API_ENABLED=true`; leave that flag unset for now unless the account's pricing is confirmed.
 - **One AI API Key:** the completion endpoint is `https://api.oneaiapikey.com/v1/chat/completions`; the default model is `qwen-qwen3.8-27b:free`. All free models share the same account quota, and only one free request can run concurrently. The router respects daily-limit and concurrency responses and moves to another configured route.
+- **AI Horde:** the OpenAI-compatible chat endpoint is `https://oai.aihorde.net/v1/chat/completions`. MahiCloud discovers the current model cards from `GET /v1/models`, filters to online chat workers (and image-capable workers for image attachments), then submits up to five model alternatives. It uses a 512-token output cap and `horde.max_kudos=1` so an over-free-limit request is capped at at most one Kudos; it may still be refused when the anonymous/free allowance is too low. If `AI_HORDE_API_KEY` is absent, it falls back to the official anonymous key. Anonymous jobs receive the lowest queue priority and can take longer. Community worker models and their content behavior vary; no particular model or “uncensored” output is guaranteed.
 
 ## How requests are routed
 
 - **Normal mode:** one provider receives a request at a time. If it times out, errors, returns an empty/incomplete response, or explicitly cannot answer, that draft is discarded and the next eligible provider is tried.
 - **Think mode:** every configured provider that is not in cooldown is asked independently, one after another. MahiCloud collects the candidate answers, compares them critically, and uses an eligible candidate provider to produce one final synthesized answer. If synthesis fails, it tries another candidate provider for synthesis. Think mode does not stop after the first candidate answer.
 - **Private status:** provider names, model names, quotas, limits, and backend errors are not shown in the chat UI. Partial or rejected drafts are not shown. If no route can finish the task, the user sees only **Try again.**
-- **Free-only fallback:** OpenRouter, UnoRouter, AnonRouter, Openference, and OneAI use the specific free model routes above. No paid model is used as an emergency fallback. Venice is the separately metered exception and remains disabled unless explicitly enabled by the owner.
+- **Free-only fallback:** OpenRouter, UnoRouter, AnonRouter, Openference, OneAI, and AI Horde use their free routes or capped anonymous/free service. No paid model is used as an emergency fallback. Venice is the separately metered exception and remains disabled unless explicitly enabled by the owner.
 
 ## Optional secrets for separate features
 
@@ -53,6 +56,10 @@ Add each key using the exact secret name below.
 | Live Voice | `GEMINI_API_KEY` | Only for the existing Gemini Live voice-token feature |
 | Owner-only admin controls | `MAHI_AI_ADMIN_PIN` | Only if owner admin PIN login is used |
 | Owner-only admin controls | `MAHI_AI_ADMIN_SESSION_SECRET` | Use a long, random secret when admin PIN login is used |
+
+## Runtime secret visibility
+
+The owner-only Admin Settings runtime response exposes a boolean `api_key_present` per provider (never the key value), alongside whether the route is usable. AI Horde can be usable with `api_key_present=false` because its anonymous fallback is built in. This is the supported way to confirm secret presence without exposing provider credentials.
 
 ## Cooldown persistence
 
