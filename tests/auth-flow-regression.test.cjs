@@ -171,3 +171,25 @@ test("startup initialization errors are visible instead of leaving Connecting fo
 test("static HTML requests browser revalidation after a new production deployment", () => {
   assert.match(html, /http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate"/);
 });
+
+
+test("Google sign-in uses official Google branding and the real hosted OAuth flow", () => {
+  const account = between('<div class="ov" id="ovAccount">', '<div class="ov" id="ovPrompts">');
+  assert.match(account, /class="google-auth-button account-action" id="googleLink"/);
+  assert.match(account, /class="google-auth-button account-action" id="googleExisting"/);
+  assert.match(account, /fill="#4285F4"/);
+  assert.match(account, /fill="#EA4335"/);
+  assert.match(account, /fill="#FBBC05"/);
+  assert.match(account, /fill="#34A853"/);
+  assert.match(account, /Google's secure sign-in page/);
+  assert.doesNotMatch(account, /type="password"/);
+  const auth = between("async function startGoogleIdentityLink()", "async function signOutGoogleAccount()");
+  assert.match(auth, /provider: "google"/);
+  assert.match(auth, /client\.auth\.linkIdentity/);
+  assert.match(auth, /client\.auth\.signInWithOAuth/);
+  assert.match(auth, /queryParams: \{ prompt: "select_account" \}/);
+  assert.match(auth, /window\.location\.assign\(data\.url\)/);
+  assert.match(auth, /markGoogleAuthPending\("link"\)/);
+  assert.match(auth, /markGoogleAuthPending\("signin"\)/);
+  assert.match(html, /return "https:\/\/mahi-ai-kdm2\.onrender\.com\/"\s*;/);
+});
