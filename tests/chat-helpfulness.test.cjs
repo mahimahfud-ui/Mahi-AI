@@ -14,7 +14,7 @@ test("provider quota, billing, and availability failures are never disclosed to 
   const start = edge.indexOf("function allProvidersFailedMessage");
   const end = edge.indexOf("\ntype TaskModeResult", start);
   const message = edge.slice(start, end);
-  assert.match(message, /return "Try again/);/);
+  assert.match(message, /return "Try again/);
   const userFacingText = message.match(/return "([^"]+)"/)?.[1] || "";
   assert.equal(userFacingText, "Try again.");
   assert.doesNotMatch(userFacingText, /quota|credits|provider|API key|billing|Supabase/i);
