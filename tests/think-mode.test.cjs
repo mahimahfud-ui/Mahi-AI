@@ -5,23 +5,29 @@ const fs = require("node:fs");
 const html = fs.readFileSync(require.resolve("../public/index.html"), "utf8");
 const edge = fs.readFileSync(require.resolve("../supabase/functions/mahi-ai-chat/index.ts"), "utf8");
 
-test("the production composer no longer renders a task/work-mode selector", () => {
-  assert.doesNotMatch(html, /id="tMode"|id="taskModeMenu"|data-task-mode=|Choose a work mode|TASK_MODES/);
-  assert.doesNotMatch(html, /Think mode/);
-  assert.doesNotMatch(html, /S\.taskMode|task_mode:|think_mode:/);
+test("the production composer exposes a standalone Think toggle without a work-mode selector", () => {
+  assert.match(html, /id="thinkMode"/);
+  assert.match(html, /aria-pressed="false"/);
+  assert.match(html, /<span>Think<\/span>/);
+  assert.doesNotMatch(html, /Choose a work mode|id="tMode"|id="taskModeMenu"|data-task-mode=/);
 });
 
-test("normal browser chat requests use automatic provider selection", () => {
-  const start = html.indexOf("async function send(text, edit)");
-  const end = html.indexOf("\nfunction ", start + 20);
-  assert.ok(start >= 0 && end > start, "send() must exist");
-  const body = html.slice(start, end);
-  assert.match(body, /Api\.chat\(/);
-  assert.doesNotMatch(body, /task_mode|think_mode|taskMode/);
+test("Think Mode is included in the chat request and user message state", () => {
+  assert.match(html, /think_mode: thinkModeEnabled/);
+  assert.match(html, /think: thinkModeEnabled/);
+  assert.match(html, /setThinkModeEnabled\(!thinkModeEnabled\)/);
+  assert.match(html, /button\.classList\.toggle\("on", thinkModeEnabled\)/);
 });
 
-test("the Edge Function defaults requests without a work-mode field to automatic routing", () => {
+test("Think Mode is available through Auto routing and compares every available route", () => {
   assert.match(edge, /const requestedTaskMode: TaskMode =/);
-  assert.match(edge, /: "auto"\);/);
-  assert.match(edge, /const available = selectedModel/);
+  assert.match(edge, /requestedTaskMode === "think"/);
+  assert.match(edge, /generateTaskModeAnswer\(taskMode, available/);
+  assert.match(edge, /for \(const provider of available\)/);
+  assert.match(edge, /CANDIDATE ANSWER/);
+  assert.match(edge, /FINAL SYNTHESIS/);
+});
+
+test("Think UI stays disabled while a request is running", () => {
+  assert.match(html, /\["#attach", "#mic", "#tTemp", "#thinkMode"\]/);
 });
