@@ -51,7 +51,7 @@ test("normal mode tries providers sequentially and does not stream rejected draf
   assert.match(edge, /const answerSystem = systemPrompt/);
   assert.match(edge, /MAHICLOUD_CANNOT_ANSWER/);
   assert.match(edge, /isProviderNonAnswer\(candidateText\)/);
-  assert.match(edge, /Keep each candidate private until the answer is accepted/);
+  assert.match(edge, /Keep candidate drafts private until the answer is accepted/);
   assert.doesNotMatch(edge, /bestDraft/);
   assert.doesNotMatch(edge, /attemptStreamed/);
 });
