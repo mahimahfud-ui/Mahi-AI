@@ -984,20 +984,28 @@ function providerOrder(
   _hasInlineAttachments = false,
   _hasInlineImages = false,
   prompt = "",
-  _includeCoolingDown = false
+  includeCoolingDown = false
 ): string[] {
   const preferred = isPornRelatedPrompt(prompt)
     ? ["venice", "unorouter", "openrouter", "anonrouter", "openference", "oneaiapikey", "aihorde"]
     : ["unorouter", "openrouter", "anonrouter", "openference", "venice", "oneaiapikey", "aihorde"];
-  return preferred.filter((name) => providerIsConfigured(name) && !providerIsCoolingDown(name));
+  const configured = preferred.filter((name) => providerIsConfigured(name));
+  if (!includeCoolingDown) return configured.filter((name) => !providerIsCoolingDown(name));
+  // Exhaust healthy routes first, then give previously cooled-down routes one
+  // bounded retry before the request is considered fully exhausted.
+  return [
+    ...configured.filter((name) => !providerIsCoolingDown(name)),
+    ...configured.filter((name) => providerIsCoolingDown(name))
+  ];
 }
 
 function applyProviderPrefs(order: string[], config: MahiAIAdminConfig): string[] {
   const prefs = config.providers || {};
   return order
     .filter((name) => prefs[name]?.enabled !== false)
-    .map((name, index) => ({ name, index, weight: prefs[name]?.weight || 5 }))
-    .sort((a, b) => b.weight - a.weight || a.index - b.index)
+    .map((name, index) => ({ name, index, weight: prefs[name]?.weight || 5, cooling: providerIsCoolingDown(name) }))
+    // Cooldown routes stay at the end even if an admin weight is higher.
+    .sort((a, b) => Number(a.cooling) - Number(b.cooling) || b.weight - a.weight || a.index - b.index)
     .map((item) => item.name);
 }
 
@@ -2926,10 +2934,17 @@ async function generateTaskModeAnswer(
     const provider = available[providerIndex];
     const remaining = totalBudgetMs - (Date.now() - budgetStartedAt);
     const providersLeft = available.length - providerIndex;
-    if (remaining <= synthesisReserveMs + 7000) break;
-    const candidateTimeoutMs = Math.max(10_000, Math.min(
+    if (remaining <= 0) {
+      failures.push(provider + ":request_budget_exhausted");
+      continue;
+    }
+    // Allocate a fair slice to every configured route. Keep a synthesis reserve
+    // when possible, but never skip a remaining provider just to preserve it.
+    const finalizationReserveMs = Math.min(5_000, Math.floor(remaining * 0.05));
+    const candidateReserve = Math.min(synthesisReserveMs, Math.floor(remaining * 0.25));
+    const candidateTimeoutMs = Math.max(1_000, Math.min(
       candidateAttemptCapMs,
-      Math.floor((remaining - synthesisReserveMs) / providersLeft)
+      Math.floor(Math.max(1_000, remaining - candidateReserve - finalizationReserveMs) / providersLeft)
     ));
     let stream: ProviderStream | null = null;
     const started = Date.now();
@@ -2987,13 +3002,20 @@ async function generateTaskModeAnswer(
   ].filter(Boolean).join("\n\n");
   sendStatus("Reviewing the answers and preparing one response…");
 
-  // Any provider that produced a candidate can synthesize. If its free request
-  // lane is unavailable, move to the next candidate provider without revealing it.
-  for (const synthesisProvider of candidates.map((item) => item.provider)) {
+  // Every configured provider gets a bounded synthesis attempt, including routes
+  // that failed while producing a candidate. Never return a partial answer just
+  // because an earlier synthesis provider failed.
+  for (let synthesisIndex = 0; synthesisIndex < available.length; synthesisIndex++) {
+    const synthesisProvider = available[synthesisIndex];
     if (isCancelled()) return null;
     const remaining = totalBudgetMs - (Date.now() - budgetStartedAt);
-    if (remaining < 6500) break;
-    const synthesisTimeout = Math.max(4500, Math.min(12000, remaining - 2000));
+    if (remaining <= 0) break;
+    const synthesisProvidersLeft = available.length - synthesisIndex;
+    const finalizationReserveMs = Math.min(5_000, Math.floor(remaining * 0.05));
+    const synthesisTimeout = Math.max(1_000, Math.min(
+      12000,
+      Math.floor(Math.max(1_000, remaining - finalizationReserveMs) / synthesisProvidersLeft)
+    ));
     const synthesisStarted = Date.now();
     let stream: ProviderStream | null = null;
     try {
@@ -3082,7 +3104,9 @@ async function streamChatResponse(
   await loadPersistedProviderCooldowns();
   const routingConfig = await getCachedMahiAIAdminConfig();
   const fixedProvider = selectedModel ? PUBLIC_MODEL_PROVIDERS[selectedModel] : "";
-  const orderedProviders = providerOrder(task, hasInlineAttachments, hasInlineImages, displayUserText, thinkMode || taskMode !== "auto");
+  // Include configured routes even when they have a persisted cooldown. Healthy
+  // routes run first; cooldown routes are retried last before final failure.
+  const orderedProviders = providerOrder(task, hasInlineAttachments, hasInlineImages, displayUserText, true);
   const configuredProviders = applyProviderPrefs(orderedProviders, routingConfig);
   const selectedProviderEnabled = !!fixedProvider && routingConfig.providers?.[fixedProvider]?.enabled !== false;
   // Keep a user-selected alias first, but retain the same task-aware fallback cascade
@@ -3098,7 +3122,8 @@ async function streamChatResponse(
     request_id: requestId,
     task_type: task,
     provider_count: available.length,
-    available_providers: available
+    available_providers: available,
+    cooling_down_provider_count: available.filter((name) => providerIsCoolingDown(name)).length
   });
   return eventStreamResponse((controller, encoder, registerCancellation) => {
     let cancelled = false;
@@ -3168,8 +3193,8 @@ async function streamChatResponse(
           for (let index = 0; index < available.length; index++) {
           if (cancelled) return;
           const remaining = totalProviderBudgetMs - (Date.now() - startedAt);
-          if (remaining < 7000) {
-            failures.push("remaining_provider_budget_exhausted");
+          if (remaining <= 0) {
+            failures.push(available[index] + ":request_budget_exhausted");
             break;
           }
           const providersLeft = available.length - index;
@@ -3181,9 +3206,11 @@ async function streamChatResponse(
           // Give each remaining route a fair share while preserving time for fallback
           // and finalization. The previous fixed 8.5–11s deadline routinely cut off
           // healthy providers while they were still streaming their first answer.
-          const reserveForFallbacks = Math.min(6000 * Math.max(0, providersLeft - 1), Math.floor(remaining * 0.25));
-          const fairShareMs = Math.floor((remaining - reserveForFallbacks) / providersLeft);
-          const providerBudget = Math.max(5000, Math.min(maxAttemptMs, fairShareMs));
+          const finalizationReserveMs = Math.min(8_000, Math.floor(remaining * 0.08));
+          const attemptBudgetMs = Math.max(1_000, remaining - finalizationReserveMs);
+          const reserveForFallbacks = Math.min(6000 * Math.max(0, providersLeft - 1), Math.floor(attemptBudgetMs * 0.25));
+          const fairShareMs = Math.floor((attemptBudgetMs - reserveForFallbacks) / providersLeft);
+          const providerBudget = Math.max(1000, Math.min(maxAttemptMs, fairShareMs));
           const provider = available[index];
           const providerStartedAt = Date.now();
 
@@ -3300,6 +3327,7 @@ async function streamChatResponse(
             request_id: requestId,
             task_type: task,
             attempt_count: failures.length,
+            configured_provider_count: available.length,
             duration_ms: durationMs
           });
           console.error("All MahiCloud providers failed:", failures.join(" | ").slice(0, 1400));

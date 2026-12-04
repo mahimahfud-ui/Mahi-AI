@@ -92,9 +92,42 @@ test("Think Mode checks each configured provider and synthesizes its independent
   assert.doesNotMatch(think, /Promise\.all/);
   assert.match(think, /CANDIDATE ANSWER/);
   assert.match(think, /FINAL SYNTHESIS/);
-  assert.match(think, /for \(const synthesisProvider of candidates\.map/);
+  assert.match(think, /for \(let synthesisIndex = 0; synthesisIndex < available\.length; synthesisIndex\+\+\)/);
   assert.match(think, /return null;/);
   assert.match(think, /Reviewing the answers and preparing one response/);
+});
+
+test("normal routing exhausts every configured provider, including cooldown routes, before final failure", () => {
+  const order = edge.slice(edge.indexOf("function providerOrder("), edge.indexOf("function applyProviderPrefs("));
+  const prefs = edge.slice(edge.indexOf("function applyProviderPrefs("), edge.indexOf("function openRouterModel("));
+  assert.match(order, /includeCoolingDown = false/);
+  assert.match(order, /const configured = preferred\.filter\(\(name\) => providerIsConfigured\(name\)\)/);
+  assert.match(order, /if \(!includeCoolingDown\) return configured\.filter\(\(name\) => !providerIsCoolingDown\(name\)\)/);
+  assert.match(order, /providerIsCoolingDown\(name\)/);
+  assert.match(prefs, /Number\(a\.cooling\) - Number\(b\.cooling\)/);
+
+  const routing = edge.slice(edge.indexOf("async function streamChatResponse"), edge.indexOf("return eventStreamResponse", edge.indexOf("async function streamChatResponse")));
+  assert.match(routing, /providerOrder\(task, hasInlineAttachments, hasInlineImages, displayUserText, true\)/);
+  assert.match(routing, /cooling_down_provider_count/);
+
+  const main = edge.slice(edge.indexOf("async function streamChatResponse"), edge.indexOf("\nDeno.serve"));
+  const attemptLoop = main.indexOf("for (let index = 0; index < available.length; index++)");
+  const exhausted = main.indexOf("message: allProvidersFailedMessage");
+  assert.ok(attemptLoop >= 0 && exhausted > attemptLoop, "final Try again is emitted after the provider loop");
+  assert.match(main, /configured_provider_count: available\.length/);
+  assert.equal(main.includes("if (remaining < 7000)"), false, "no time guard may skip the next provider");
+});
+
+test("Think Mode attempts every available route for candidates and synthesis before final failure", () => {
+  const start = edge.indexOf("async function generateTaskModeAnswer");
+  const end = edge.indexOf("function isProviderNonAnswer", start);
+  const think = edge.slice(start, end);
+  assert.match(think, /for \(let providerIndex = 0; providerIndex < available\.length; providerIndex\+\+\)/);
+  assert.match(think, /for \(let synthesisIndex = 0; synthesisIndex < available\.length; synthesisIndex\+\+\)/);
+  assert.doesNotMatch(think, /remaining <= synthesisReserveMs \+ 7000/);
+  assert.match(think, /const candidateTimeoutMs = Math\.max\(1_000/);
+  assert.match(think, /const synthesisTimeout = Math\.max\(1_000/);
+  assert.match(think, /no_synthesis_route_completed/);
 });
 
 test("daily caps, retry-after, consent and concurrent-lane errors produce cooldowns", () => {

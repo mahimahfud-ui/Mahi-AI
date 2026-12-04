@@ -139,9 +139,14 @@ test("optional Cloudflare Gateway network failures fall back to the direct provi
   assert.match(edge, /Math\.min\(10_000, remaining\)/);
 });
 
-test("Auto and Think modes share provider time more fairly and reserve synthesis time", () => {
-  assert.match(edge, /const reserveForFallbacks = Math\.min\(6000 \* Math\.max\(0, providersLeft - 1\), Math\.floor\(remaining \* 0\.25\)\)/);
+test("Auto and Think modes fairly budget every provider attempt and preserve finalization time", () => {
+  assert.match(edge, /const finalizationReserveMs = Math\.min\(8_000, Math\.floor\(remaining \* 0\.08\)\)/);
+  assert.match(edge, /const attemptBudgetMs = Math\.max\(1_000, remaining - finalizationReserveMs\)/);
+  assert.match(edge, /const reserveForFallbacks = Math\.min\(6000 \* Math\.max\(0, providersLeft - 1\), Math\.floor\(attemptBudgetMs \* 0\.25\)\)/);
+  assert.match(edge, /const fairShareMs = Math\.floor\(\(attemptBudgetMs - reserveForFallbacks\) \/ providersLeft\)/);
   assert.match(edge, /const synthesisReserveMs = Math\.min\(45_000, Math\.max\(18_000, Math\.floor\(totalBudgetMs \* 0\.25\)\)\)/);
-  assert.match(edge, /Math\.floor\(\(remaining - synthesisReserveMs\) \/ providersLeft\)/);
+  assert.match(edge, /const candidateReserve = Math\.min\(synthesisReserveMs, Math\.floor\(remaining \* 0\.25\)\)/);
+  assert.match(edge, /remaining - candidateReserve - finalizationReserveMs/);
+  assert.match(edge, /const synthesisTimeout = Math\.max\(1_000/);
   assert.doesNotMatch(edge, /index === 0 \? 11000 : 8500/);
 });
