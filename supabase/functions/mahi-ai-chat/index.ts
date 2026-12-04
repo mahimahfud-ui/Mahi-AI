@@ -2080,7 +2080,10 @@ async function* readOpenAIEventStream(response: Response): AsyncGenerator<string
   const eventText = (raw: string): string => {
     try {
       const event = JSON.parse(raw);
-      if (event?.error) throw new Error("Provider stream returned an error");
+      if (event?.error) {
+        const detail = typeof event.error === "string" ? event.error : JSON.stringify(event.error);
+        throw new Error("Provider stream returned an error: " + String(detail || "").slice(0, 1200));
+      }
       const choice = event?.choices?.[0];
       if (choice?.finish_reason === "length") {
         throw new Error("Provider response was truncated at its output limit");
