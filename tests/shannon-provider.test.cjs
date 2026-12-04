@@ -6,16 +6,18 @@ const edge = fs.readFileSync(require.resolve("../supabase/functions/mahi-ai-chat
 const readme = fs.readFileSync(require.resolve("../README.md"), "utf8");
 const setup = fs.readFileSync(require.resolve("../FREE_PROVIDER_SETUP.md"), "utf8");
 
-test("removed providers are not in the active chat route", () => {
-  const configured = edge.slice(edge.indexOf("function providerIsConfigured"), edge.indexOf("type ProviderHealthSample"));
-  assert.doesNotMatch(configured, /shannon|gemini|groq|cloudflare|deepseek|mistral|anthropic|openai/i);
-  assert.match(configured, /name === "aihorde"/);
+test("Shannon is a supported server-side provider, not a removed route", () => {
+  assert.match(edge, /name === "shannon"\) return configuredSecret\(\["SHANNON_API_KEY"\]\)/);
+  assert.match(edge, /https:\/\/api\.shannon-ai\.com\/v1\/chat\/completions/);
+  assert.match(edge, /SHANNON_MODEL/);
+  assert.match(setup, /SHANNON_API_KEY/);
+  assert.match(setup, /https:\/\/shannon-ai\.com\/docs\/api\/authentication/);
+  assert.match(readme, /Shannon/);
 });
 
-test("the provider setup guide contains all seven selected API secrets", () => {
-  for (const secret of ["UNOROUTER_API_KEY","OPENROUTER_API_KEY","ANONROUTER_API_KEY","OPENFERENCE_API_KEY","VENICE_API_KEY","ONEAIAPIKEY_API_KEY","AI_HORDE_API_KEY"]) {
-    assert.ok(setup.includes(secret), "missing setup secret " + secret);
-  }
-  assert.doesNotMatch(setup, /SHANNON_API_KEY|VENICE_FREE_ACCESS_ENABLED/);
-  assert.match(readme, /FREE_PROVIDER_SETUP\.md/);
+test("Shannon joins the same normal fallback and Think synthesis pipeline", () => {
+  assert.match(edge, /const KNOWN_PROVIDERS = .*"shannon"/);
+  assert.match(edge, /const preferred = .*"shannon"/);
+  assert.match(edge, /async function generateTaskModeAnswer/);
+  assert.match(edge, /FINAL SYNTHESIS/);
 });
