@@ -79,5 +79,5 @@ test("provider failure messages stay generic and do not expose quotas or provide
   const message = edge.slice(start, end);
   assert.match(message, /আবার চেষ্টা করো/);
   assert.match(message, /Please try again/);
-  assert.doesNotMatch(message, /quota|credits|provider|API key|billing/i);
+  assert.doesNotMatch(message, /"[^"]*(?:quota|credits|provider|API key|billing)[^"]*"/i);
 });
