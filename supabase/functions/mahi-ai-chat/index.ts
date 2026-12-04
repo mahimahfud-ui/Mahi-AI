@@ -2391,7 +2391,7 @@ async function startProviderStream(name: string, messages: ChatMessage[], task: 
               temperature: 0.3,
               max_tokens: maxTokens,
               stream: true,
-              horde: { max_kudos: 1, context_fit: "truncate_oldest" }
+              horde: { context_fit: "truncate_oldest" }
             }
           : { model, messages: streamMessages, temperature: 0.3, max_tokens: maxTokens, stream: true }),
         signal: requestController.signal
