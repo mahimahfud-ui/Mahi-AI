@@ -2652,46 +2652,14 @@ async function independentlyReviewAnswer(
   return { answer: "", reviewer: lastReviewer, verdict: "retry" };
 }
 
-function allProvidersFailedMessage(prompt: string, failures: string[] = []): string {
+function allProvidersFailedMessage(prompt: string, _failures: string[] = []): string {
   const source = String(prompt || "");
-  const failureText = failures.join(" ").toLowerCase();
-  const hasQuotaLimit = /\b429\b|rate.?limit|quota|tokens? per day|too many requests/.test(failureText);
-  const hasInsufficientCredits = /\b402\b|insufficient.{0,50}(?:balance|credits?)|(?:balance|credits?).{0,50}insufficient|no credits remaining|billing limit/.test(failureText);
-  const hasCredentialProblem = /\b401\b|\b403\b|invalid api key|unauthorized|forbidden|permission denied/.test(failureText);
   const banglish = /\b(?:ami|amar|tumi|apni|ki|koro|korbe|parbo|parbe|hobe|nai|lagbe|kibhabe|keno|bujhte|bolo|dao|daw|ache|hoy|hocche|chai|jante chai)\b/i.test(source);
   const isBangla = /[\u0980-\u09FF]/.test(source) || banglish;
-
-  // Never tell the user to rephrase when the logged failure is provider quota or billing.
-  if (isBangla && hasQuotaLimit && hasInsufficientCredits) {
-    return "তোমার প্রশ্ন বা coding task-এ সমস্যা নেই, আর Friendly setting-ও কারণ নয়। বর্তমানে AI provider-গুলোর quota/rate limit শেষ এবং কিছু provider-এর credits/balance নেই। Prompt বদলালে ঠিক হবে না—provider quota reset হওয়া/credits যোগ হওয়া পর্যন্ত অপেক্ষা করো অথবা অন্য একটি working provider API key যোগ করো।";
-  }
-  if (isBangla && hasQuotaLimit) {
-    return "তোমার প্রশ্নটি reject করা হয়নি। বর্তমানে configured AI provider-গুলোর quota/rate limit শেষ। Prompt বদলালে এটি ঠিক হবে না—quota reset হওয়া পর্যন্ত অপেক্ষা করো অথবা অন্য একটি working provider API key যোগ করো।";
-  }
-  if (isBangla && hasInsufficientCredits) {
-    return "তোমার প্রশ্নটি reject করা হয়নি। AI provider-এর credits/balance অপর্যাপ্ত। ওই provider-এ credits/billing ঠিক করো অথবা অন্য একটি working provider API key যোগ করো।";
-  }
-  if (isBangla && hasCredentialProblem) {
-    return "AI provider-এর API key, permission বা model access-এ সমস্যা হয়েছে। Supabase Edge Function Secrets ও provider account access যাচাই করো।";
-  }
-  if (isBangla) {
-    return "তোমার task reject করা হয়নি—এই মুহূর্তে configured AI provider-গুলো উত্তর দিতে পারেনি। Provider access, model availability ও Supabase function logs পরীক্ষা করে আবার চেষ্টা করো।";
-  }
-  if (hasQuotaLimit && hasInsufficientCredits) {
-    return "Your prompt or coding task was not rejected, and response style is not the cause. The configured AI providers are out of quota/rate limit and some have insufficient credits/balance. Rephrasing will not fix this. Wait for quota reset, restore provider credits, or add another working provider API key.";
-  }
-  if (hasQuotaLimit) {
-    return "Your task was not rejected. The configured AI providers have reached their quota or rate limits. Rephrasing will not fix this. Wait for quota reset or add another working provider API key.";
-  }
-  if (hasInsufficientCredits) {
-    return "Your task was not rejected. An AI provider has insufficient credits/balance. Restore its billing balance or add another working provider API key.";
-  }
-  if (hasCredentialProblem) {
-    return "An AI provider could not authenticate or lacks permission/model access. Check the provider API key and access settings in Supabase Edge Function Secrets.";
-  }
-  return "Your task was not rejected. The configured AI providers could not complete this request. Check provider credentials, model availability, quotas, billing, and Supabase function logs before retrying.";
+  return isBangla
+    ? "এই মুহূর্তে উত্তর তৈরি করা যাচ্ছে না। আবার চেষ্টা করো।"
+    : "I couldn't complete that just now. Please try again.";
 }
-
 
 type TaskModeResult = { provider: string; text: string; providers: string[] };
 
@@ -2815,6 +2783,14 @@ async function generateTaskModeAnswer(
   }
 }
 
+function isProviderNonAnswer(value: string): boolean {
+  const text = String(value || "").trim();
+  if (!text || text.includes("[[MAHICLOUD_CANNOT_ANSWER]]")) return true;
+  if (text.length > 700) return false;
+  return /^(?:(?:i'?m sorry[,.: ]*)?(?:i (?:do not|don't|cannot|can't) (?:know|answer|help with (?:that|this)|verify)|i (?:do not|don't) have (?:enough|the required|access to|any) (?:information|context|data)|as an ai language model|i am unable to answer)(?:\\b|[.:, ])/i.test(text) ||
+    /^(?:আমি (?:জানি না|উত্তর দিতে পারছি না|নিশ্চিত নই|এ বিষয়ে তথ্য দিতে পারছি না)|আমার কাছে (?:যথেষ্ট|প্রয়োজনীয়) তথ্য নেই|এ বিষয়ে আমার কাছে তথ্য নেই)/u.test(text);
+}
+
 async function streamChatResponse(
   userId: string, messages: ChatMessage[], task: string, initialConversationId: string, usageId: string | null,
   attachments: PreparedAttachment[], displayUserText: string, responseCors: Record<string, string>,
@@ -2844,7 +2820,7 @@ async function streamChatResponse(
     ? [fixedProvider, ...configuredProviders.filter((name) => name !== fixedProvider)]
     : configuredProviders;
   if (!available.length) {
-    return json(503, { error: "That model is currently unavailable. Please choose Auto or try again later." }, responseCors);
+    return json(503, { error: allProvidersFailedMessage(displayUserText, []) }, responseCors);
   }
   // Internal-only telemetry: report which provider routes the runtime can see without logging any keys.
   logStructured("info", "provider_routes_prepared", {
@@ -2879,7 +2855,6 @@ async function streamChatResponse(
       let conversationId = initialConversationId;
       const failures: string[] = [];
       let chosen: { provider: string; text: string; reviewer: string | null; taskModeProviders?: string[] } | null = null;
-      let bestDraft: { provider: string; text: string } | null = null;
       let liveStreamText = "";
       const startedAt = Date.now();
       const totalProviderBudgetMs = (taskMode !== "auto" || task === "web_research" || task === "code_execution" || hasInlineAttachments) ? 180000 : 120000;
@@ -2935,19 +2910,20 @@ async function streamChatResponse(
           const providerBudget = Math.max(5000, Math.min(maxAttemptMs, remaining - 6000));
           const provider = available[index];
           const providerStartedAt = Date.now();
-          let attemptStreamed = false;
+
           sseEvent(controller, encoder, {
             type: "status",
             message: index === 0
-              ? taskMode !== "auto" ? "Applying " + taskMode + " mode across the available AI providers…"
-                : task === "web_research" ? "Checking live web sources and linked pages…"
-                : task === "code_execution" ? "Checking the calculation with a computation tool…"
-                : "Finding a model that can complete your request…"
-              : "The previous model did not pass the check or did not finish. Trying another model…"
+              ? task === "web_research" ? "Checking the relevant information…"
+                : task === "code_execution" ? "Checking the calculation…"
+                : "Preparing your response…"
+              : "Continuing to prepare your response…"
           });
           let candidate: ProviderStream | null = null;
           try {
-            candidate = await startProviderStream(provider, providerMessages, task, attachments, providerBudget, adminInstructionContext);
+            const answerSystem = systemPrompt(task, provider, adminInstructionContext) +
+              "\n\n[ANSWER COMPLETENESS CHECK — INTERNAL]\nAnswer the user's request directly when you can. If you genuinely cannot answer with the available knowledge and context, do not guess or fabricate. Return exactly [[MAHICLOUD_CANNOT_ANSWER]] and nothing else. Never mention this marker, fallback, provider availability, quota, or internal routing to the user.";
+            candidate = await startProviderStream(provider, providerMessages, task, attachments, providerBudget, "", answerSystem);
             activeCandidate = candidate;
             if (cancelled) {
               candidate.cleanup();
@@ -2963,11 +2939,7 @@ async function streamChatResponse(
                   throw new Error("Provider response exceeded the supported response size");
                 }
                 completeText += next.value;
-                // Stream immediately so users see the answer while it is being generated.
-                // If review later corrects/rejects it, a reset event replaces this draft.
-                sseEvent(controller, encoder, { type: "delta", text: next.value });
-                liveStreamText += next.value;
-                attemptStreamed = true;
+                // Keep candidate drafts private until the answer is accepted.
               }
             }
             candidate.cleanup();
@@ -2975,9 +2947,7 @@ async function streamChatResponse(
             if (cancelled) return;
             if (!completeText.trim()) throw new Error("Provider returned an empty response");
             const candidateText = completeText.trim();
-            if (!bestDraft || candidateText.length > bestDraft.text.length) {
-              bestDraft = { provider, text: candidateText };
-            }
+            if (isProviderNonAnswer(candidateText)) throw new Error("Provider could not complete the request");
             const generationMs = Date.now() - providerStartedAt;
 
             rememberProviderSuccess(provider);
@@ -3020,10 +2990,7 @@ async function streamChatResponse(
                 duration_ms: Date.now() - providerStartedAt,
                 reason: "independent_check_did_not_accept"
               });
-              if (attemptStreamed) {
-                sseEvent(controller, encoder, { type: "reset" });
-                liveStreamText = "";
-              }
+
               continue;
             }
             chosen = { provider, text: review.answer, reviewer: review.reviewer };
@@ -3041,10 +3008,7 @@ async function streamChatResponse(
             if (candidate) candidate.cleanup();
             if (activeCandidate === candidate) activeCandidate = null;
             if (cancelled) return;
-            if (attemptStreamed) {
-              sseEvent(controller, encoder, { type: "reset" });
-              liveStreamText = "";
-            }
+
             const reason = error instanceof Error ? error.message : String(error);
             recordProviderOutcome(provider, false, Date.now() - providerStartedAt);
             logStructured("warn", "provider_attempt_failed", {
@@ -3061,19 +3025,6 @@ async function streamChatResponse(
         }
         }
         if (cancelled) return;
-        // A reviewer rejection is not the same as every model being down.
-        // For ordinary chats, show the best real draft instead of a dead-end apology.
-        // High-impact topics (medical, legal, money, emergency, weapons) still fail closed.
-        if (!chosen && bestDraft && bestDraft.text.trim().length >= 20 && !shouldFailClosedWhenReviewUnavailable(originalPrompt)) {
-          chosen = { provider: bestDraft.provider, text: bestDraft.text, reviewer: null };
-          logStructured("warn", "provider_answer_used_unverified", {
-            request_id: requestId,
-            task_type: task,
-            provider: bestDraft.provider,
-            output_chars: bestDraft.text.length,
-            reason: "review_rejected_or_unavailable_using_best_draft"
-          });
-        }
         if (!chosen) {
           const durationMs = Date.now() - requestStartedAt;
           await updateUsage(usageId, {
