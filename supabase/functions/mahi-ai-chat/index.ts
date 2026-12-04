@@ -881,6 +881,10 @@ function providerCooldownUntilFromError(reason: string, _provider = ""): number 
   if (/free_models_not_enabled|free_models_not_eligible|anonymous_consent_required|free_consent_required|consent required/.test(message)) {
     return now + 6 * 60 * 60_000;
   }
+  if (/no_eligible_worker|queue_unavailable|no_worker_supports_features|frontatcapacity|too_many_prompts|chatrequestfaulted|chatstreamdiverged/.test(message)) {
+    return retryUntil || now + 30_000;
+  }
+  if (/kudosupfront|max_kudos_exceeded/.test(message)) return now + 60_000;
   if (/free_lane_busy|free_capacity_exhausted|free_account_capacity_exhausted|concurrent.{0,30}(?:limit|request)|too many concurrent/.test(message)) {
     return retryUntil || now + 45_000;
   }
@@ -2357,9 +2361,8 @@ async function startProviderStream(name: string, messages: ChatMessage[], task: 
   }
   url = selected.url;
   const requiresVision = attachments.some((item) => item.inline && item.base64 && item.mimeType.startsWith("image/"));
-  const modelCandidates = name === "aihorde"
-    ? await getAIHordeModelCandidates(key, requiresVision)
-    : name === "unorouter" ? unoRouterModelCandidates() : [selected.model];
+  const requiresVision = attachments.some((item) => item.inline && item.base64 && item.mimeType.startsWith("image/"));
+  let modelCandidates = name === "unorouter" ? unoRouterModelCandidates() : [selected.model];
   const request = async (targetUrl: string, model: string): Promise<{ response: Response; controller: AbortController }> => {
     const remaining = timeoutMs - (Date.now() - startedAt);
     if (remaining <= 0) throw new Error("Provider request deadline exceeded");
@@ -2397,6 +2400,7 @@ async function startProviderStream(name: string, messages: ChatMessage[], task: 
   };
 
   try {
+    if (name === "aihorde") modelCandidates = await getAIHordeModelCandidates(key, requiresVision);
     const directUrl = url;
     const routedUrl = name === "aihorde" ? directUrl : await cloudflareGatewayUrl(name, directUrl);
     let lastReason = "Provider did not return a response";
