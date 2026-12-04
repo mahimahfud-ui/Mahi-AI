@@ -78,6 +78,19 @@ test("a missing session creates a guest, but an expired saved session is never s
   assert.match(api, /session\?\.access_token \|\| !session\?\.user\?\.id/);
 });
 
+test("guest sign-in uses the official Supabase Auth SDK and surfaces precise Auth failures", () => {
+  const api = between("const Api = {", "/* ===== Google account linking");
+  const client = between("async function getSupabaseAuthClient()", "/* ===== Google account linking");
+  assert.match(api, /client\\.auth\\.signInAnonymously/);
+  assert.match(api, /anonymous_provider_disabled/);
+  assert.match(api, /Allow anonymous sign-ins/);
+  assert.match(api, /status === 429/);
+  assert.match(api, /Supabase Auth could not be reached from this site/);
+  assert.match(api, /is_anonymous !== true/);
+  assert.match(client, /global: \\{/);
+  assert.match(client, /boundedFetch\\(input, options \\|\\| \\{\\}, 15000\\)/);
+});
+
 test("both Google PKCE actions record an in-tab pending flow before navigation", () => {
   const link = between("async function startGoogleIdentityLink()", "async function startGoogleExistingAccountSignIn()");
   const signIn = between("async function startGoogleExistingAccountSignIn()", "async function signOutGoogleAccount()");
@@ -96,7 +109,7 @@ test("an incomplete Google callback is stopped before guest boot and shown as an
   assert.match(boot, /showGoogleAuthRecovery\(\);\s*finishMahiBoot\(\);\s*return;/);
   assert.ok(boot.indexOf("showGoogleAuthRecovery();") < boot.indexOf("await Api.ensure()"));
   assert.match(boot, /if \(pendingGoogleFlow \|\| savedSessionPresent\)/);
-  assert.match(boot, /Could not start a guest session\. Enable anonymous sign-ins/);
+  assert.match(boot, /Guest sign-in is disabled in Supabase/);
   assert.match(html, /Google sign-in did not complete\. No account was created or linked\./);
   assert.match(html, /id="continueAsGuest" hidden/);
 });
@@ -119,7 +132,7 @@ test("normal chat startup does not wait for the optional Supabase JS OAuth bundl
 
 test("startup Auth and conversation requests have finite network timeouts", () => {
   const api = between("const Api = {", "/* ===== Google account linking");
-  assert.match(api, /boundedFetchJson\(CFG\.supabaseUrl \+ "\/auth\/v1\/signup"/);
+  assert.match(api, /client\.auth\.signInAnonymously/);
   assert.match(api, /boundedFetchJson\(CFG\.supabaseUrl \+ "\/auth\/v1\/token\?grant_type=refresh_token"/);
   assert.match(api, /boundedFetchJson\(CFG\.supabaseUrl \+ "\/rest\/v1\/"/);
   assert.match(html, /function boundedFetch\(/);
