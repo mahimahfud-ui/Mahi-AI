@@ -40,3 +40,17 @@ test("provider routing and credentials remain server-side", () => {
   assert.match(edge, /KNOWN_PROVIDERS/);
   assert.doesNotMatch(html, /GEMINI_API_KEY|OPENROUTER_API_KEY|GROQ_API_KEY|service_role/i);
 });
+
+
+test("the plus menu exposes all five actions in a body-level responsive popover", () => {
+  for (const id of ["toolCamera", "toolMedia", "attach", "toolConnectors", "toolSkills"]) {
+    assert.match(html, new RegExp('id="' + id + '"'));
+  }
+  assert.match(html, /document\\.body\\.appendChild\\(composerToolActions\\)/);
+  assert.match(html, /composerToolActions\\.classList\\.add\\("is-portal-open"\\)/);
+  assert.match(html, /function positionComposerToolActions\\(\\)/);
+  assert.match(html, /window\\.visualViewport/);
+  assert.match(html, /composerToolActions\\.style\\.overflowY = fullHeight > availableHeight \\? "auto" : "visible"/);
+  assert.match(html, /!composerToolActions\\.contains\\(event\\.target\\)/);
+  assert.match(html, /body > \\.composer-tool-actions\\.is-portal-open/);
+});
