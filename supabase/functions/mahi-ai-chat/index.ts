@@ -2283,13 +2283,13 @@ async function startProviderStream(name: string, messages: ChatMessage[], task: 
   try {
     const directUrl = url;
     const routedUrl = await cloudflareGatewayUrl(name, directUrl);
-    const request = async (targetUrl: string): Promise<Response> => {
+    const request = async (targetUrl: string, model: string): Promise<Response> => {
       const remaining = Math.max(1000, timeoutMs - (Date.now() - startedAt));
       return await Promise.race([
         fetch(targetUrl, {
           method: "POST",
           headers,
-          body: JSON.stringify({ model: currentModel, messages: streamMessages, temperature: 0.3, max_tokens: maxTokens, stream: true }),
+          body: JSON.stringify({ model, messages: streamMessages, temperature: 0.3, max_tokens: maxTokens, stream: true }),
           signal: controller.signal
         }),
         new Promise<Response>((_, reject) => {
@@ -2303,12 +2303,12 @@ async function startProviderStream(name: string, messages: ChatMessage[], task: 
     let lastReason = "Provider did not return a response";
     for (let index = 0; index < modelCandidates.length; index++) {
       const currentModel = modelCandidates[index];
-      let response = await request(routedUrl);
+      let response = await request(routedUrl, currentModel);
       if (headerTimer) { clearTimeout(headerTimer); headerTimer = undefined; }
       if (!response.ok && routedUrl !== directUrl) {
         await readProviderError(response);
         // Cloudflare is optional; use the direct provider endpoint before trying another model.
-        response = await request(directUrl);
+        response = await request(directUrl, currentModel);
         if (headerTimer) { clearTimeout(headerTimer); headerTimer = undefined; }
       }
       if (response.ok) {
@@ -3074,7 +3074,7 @@ async function streamChatResponse(
           // healthy providers while they were still streaming their first answer.
           const reserveForFallbacks = Math.min(6000 * Math.max(0, providersLeft - 1), Math.floor(remaining * 0.25));
           const fairShareMs = Math.floor((remaining - reserveForFallbacks) / providersLeft);
-          const providerBudget = Math.max(12000, Math.min(maxAttemptMs, fairShareMs));
+          const providerBudget = Math.max(5000, Math.min(maxAttemptMs, fairShareMs));
           const provider = available[index];
           const providerStartedAt = Date.now();
 
