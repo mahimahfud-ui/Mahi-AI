@@ -47,7 +47,7 @@ The Supabase Google callback URL is the Google OAuth redirect URI. The MahiCloud
 - Frontend: static HTML/CSS/JavaScript in `public/`.
 - Authentication and data: Supabase Auth guest sessions and Postgres tables with Row Level Security.
 - AI backend: Supabase Edge Function `mahi-ai-chat`. Provider selection happens on the server; the UI never receives the provider name or API key.
-- Providers supported by the router: Google Gemini, Groq, OpenRouter, Shannon AI, Mistral, NVIDIA, Cloudflare, DeepSeek, OpenAI, Anthropic, and Venice AI. Provider eligibility is decided server-side; provider names and keys are never sent to the browser. A provider with a configured server-side API key is eligible for the fallback cascade; preferred providers are tried first and additional configured routes are attempted when earlier routes fail, time out, or cool down. Some providers may charge for fallback usage.
+- Providers supported by the server-side chat router: OpenRouter, Openference, AnonRouter, UnoRouter, AI Horde, and Venice AI. The active allowlist is restricted to free-model routes; provider keys remain in Supabase Edge Function secrets and are never sent to the browser. The old Gemini, Groq, Cloudflare AI, Shannon, direct DeepSeek, NVIDIA, Mistral, OpenAI, and Anthropic chat routes are no longer eligible for automatic fallback.
 - Hosting: Node 18+; `npm start` serves the frontend. `render.yaml` configures Render to deploy commits on `main`.
 
 ## Supabase setup
@@ -58,20 +58,19 @@ The database schema is in `supabase/migrations/20261023075646_mahi_ai_core_schem
 2. In **Authentication → Sign In / Providers**, enable **Anonymous Sign-Ins**. Guest chats are tied to the browser session; clearing site data or changing devices loses access to that guest account.
 3. Open **Edge Functions → Secrets** and add provider keys. Keys must be added there, not to GitHub or `public/config.js`.
 
-Recommended free-tier provider secrets (add one or more):
-- `GEMINI_API_KEY` — [Google AI Studio](https://aistudio.google.com/app/apikey)
-- `GROQ_API_KEY` — [Groq Console](https://console.groq.com/keys)
-- `OPENROUTER_API_KEY` — [OpenRouter](https://openrouter.ai/settings/keys)
-- `MISTRAL_API_KEY` — [Mistral La Plateforme](https://console.mistral.ai/api-keys)
+Use the exact secret names, provider links, free-tier conditions, and Venice safety flag in [FREE_PROVIDER_SETUP.md](FREE_PROVIDER_SETUP.md). Add provider keys under the Supabase project's **Project Settings → Edge Functions → Secrets**. Do not add API keys to the frontend, Render environment, or GitHub source.
 
-Configured fallback keys:
-- `DEEPSEEK_API_KEY` (or legacy `DeepSeek`), `ANTHROPIC_API_KEY`, and `OPENAI_API_KEY` activate these providers as later fallback routes. The coding route keeps OpenAI nearer the front of the chain. These APIs may be paid; review pricing and account limits before use.
-- `NVIDIA_API_KEY` activates NVIDIA when present. It is not required unless you choose to add this provider key.
-- `SHANNON_API_KEY` (or `SHANNONAI_API_KEY` / `SHANNON_AI_API_KEY`) — a configured key enables Shannon as a later fallback. The default model is `shannon-3`; optionally set `SHANNON_MODEL`. [Official API docs](https://shannon-ai.com/docs/api) document the OpenAI-compatible endpoint at `https://api.shannon-ai.com/v1/chat/completions`. Shannon usage may be billed, so check pricing and account balance first. Venice AI is the preferred text route for porn/NSFW/adult-media prompts when configured, but it is no longer locked to them: if Venice is unavailable, out of API balance, or fails, the request falls back to the other configured providers. Venice is also eligible as a normal fallback for ordinary non-porn prompts, so it is part of the regular cascade like any other configured provider. Inline attachments use compatible multimodal providers because Venice is not included for inline media. The current integration is text-only for Shannon; attachment requests continue through other eligible providers.
-- `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` enable Cloudflare Workers AI fallback when configured. Check your Workers AI allowance and billing settings before relying on it.
-- Image generation is disabled by default because the supported image APIs may incur charges. Set `ENABLE_PAID_IMAGE_GENERATION=true` only if you intentionally accept those charges. The current Gemini 3.1 Flash Image API model has no free tier; see [Google's API pricing](https://ai.google.dev/gemini-api/docs/pricing). When enabled, image routing tries Gemini, then Grok (if `XAI_API_KEY` or `GROK_API_KEY` is configured), then OpenAI (if `OPENAI_API_KEY` is configured).
+The chat router uses only free-model identifiers:
+- OpenRouter: `openrouter/free` (custom IDs must end in `:free`).
+- Openference: `DeepSeek-V4.1-Flash-1017-Free`; streaming is mandatory for its free endpoint.
+- AnonRouter: `anonrouter/free`; enable anonymous/free models for the account first.
+- UnoRouter: `agnes-2.0-flash:free`; model overrides must end in `:free`.
+- AI Horde: selects from online chat models in its OpenAI-compatible model list.
+- Venice: `deepseek-v4-1-flash-1017-uncensored`, gated by `VENICE_FREE_ACCESS_ENABLED=true` after verifying free API access in the account.
 
-The router classifies request intent (coding, reasoning, creative writing, or general use) and uses task-specific provider priority, whole-response failover, and short-lived failure cooldowns. OpenRouter defaults to `openrouter/free`; non-free OpenRouter model overrides still require `ENABLE_PAID_FALLBACK=true`. The free router selects from the currently available free set and can change its selection over time. Provider names and keys stay server-side. Free API tiers have changing quotas and do not imply unlimited usage. Never add credentials to GitHub.
+Puter is a separate browser-side user-authorized integration, not a shared server API-key provider. It is documented separately and is not part of the automatic server fallback. Free tiers can have rate limits, daily caps, shared queues, eligibility requirements, or changing model catalogs; the application never falls back to a paid model automatically.
+
+Image generation remains a separate optional feature and may have different pricing. It is disabled by default; enable a paid image route only after reviewing that provider's pricing and account limits.
 
 ## Friendly conversation style and owner profile
 
