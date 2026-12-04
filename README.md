@@ -47,7 +47,7 @@ The Supabase Google callback URL is the Google OAuth redirect URI. The MahiCloud
 - Frontend: static HTML/CSS/JavaScript in `public/`.
 - Authentication and data: Supabase Auth guest sessions and Postgres tables with Row Level Security.
 - AI backend: Supabase Edge Function `mahi-ai-chat`. Provider selection happens on the server; the UI never receives the provider name or API key.
-- Providers supported by the server-side chat router: OpenRouter, Openference, AnonRouter, UnoRouter, AI Horde, and Venice AI. The active allowlist is restricted to free-model routes; provider keys remain in Supabase Edge Function secrets and are never sent to the browser. The old Gemini, Groq, Cloudflare AI, Shannon, direct DeepSeek, NVIDIA, Mistral, OpenAI, and Anthropic chat routes are no longer eligible for automatic fallback.
+- Providers supported by the server-side chat router: UnoRouter, OpenRouter, AnonRouter, Openference, Venice AI (explicit owner opt-in), and One AI API Key. Keys remain in Supabase Edge Function secrets and never reach the browser. Normal mode tries one provider at a time; Think mode compares all eligible providers and synthesizes one answer. The previous Gemini, Groq, AI Horde, Cloudflare AI, Shannon, direct DeepSeek, NVIDIA, Mistral, OpenAI, and Anthropic chat routes are not in this provider pool.
 - Hosting: Node 18+; `npm start` serves the frontend. `render.yaml` configures Render to deploy commits on `main`.
 
 ## Supabase setup
@@ -58,15 +58,15 @@ The database schema is in `supabase/migrations/20261204151258_mahi_ai_core_schem
 2. In **Authentication → Sign In / Providers**, enable **Anonymous Sign-Ins**. Guest chats are tied to the browser session; clearing site data or changing devices loses access to that guest account.
 3. Open **Edge Functions → Secrets** and add provider keys. Keys must be added there, not to GitHub or `public/config.js`.
 
-Use the exact secret names, provider links, free-tier conditions, and Venice safety flag in [FREE_PROVIDER_SETUP.md](FREE_PROVIDER_SETUP.md). Add provider keys under the Supabase project's **Project Settings → Edge Functions → Secrets**. Do not add API keys to the frontend, Render environment, or GitHub source.
+Use the exact secret names, provider links, model IDs, free-tier conditions, and Venice opt-in safety gate in [FREE_PROVIDER_SETUP.md](FREE_PROVIDER_SETUP.md). Add provider keys under the Supabase project's **Project Settings → Edge Functions → Secrets**. Do not add API keys to the frontend, Render environment, or GitHub source.
 
 The chat router uses only free-model identifiers:
-- OpenRouter: `openrouter/free` (custom IDs must end in `:free`).
-- Openference: `DeepSeek-V4.1-Flash-1017-Free`; streaming is mandatory for its free endpoint.
-- AnonRouter: `anonrouter/free`; enable anonymous/free models for the account first.
-- UnoRouter: `agnes-2.0-flash:free`; model overrides must end in `:free`.
-- AI Horde: selects from online chat models in its OpenAI-compatible model list.
-- Venice: `deepseek-v4-1-flash-1017-uncensored`, gated by `VENICE_FREE_ACCESS_ENABLED=true` after verifying free API access in the account.
+- UnoRouter: `glm-5.3:free`.
+- OpenRouter: `openrouter/free`.
+- AnonRouter: `anonrouter/free`; the account must enable Free Models / Anonymous routing.
+- Openference: `DeepSeek-V4.1-Flash-1017-Free`; streaming is mandatory and the current offer ends December 31, 2026 UTC.
+- Venice AI: `deepseek-v4-1-flash-1017-uncensored`; API use is separately metered and the route stays disabled until explicitly enabled by the owner.
+- One AI API Key: `deepseek-deepseek-v4.1-flash:free`.
 
 Puter is a separate browser-side user-authorized integration, not a shared server API-key provider. It is documented separately and is not part of the automatic server fallback. Free tiers can have rate limits, daily caps, shared queues, eligibility requirements, or changing model catalogs; the application never falls back to a paid model automatically.
 
@@ -111,7 +111,7 @@ Temporary chats intentionally do not write Workspace files or task events. Guest
 - Images, PDFs, audio, and video (inline media total up to 12 MB) route to Gemini multimodal input. Any file type can be selected and uploaded, but unsupported binary types may only pass their name/type unless their contents can be extracted.
 - Requests to generate or edit an image are disabled by default to prevent accidental paid API calls. Set `ENABLE_PAID_IMAGE_GENERATION=true` in Supabase Edge Function Secrets only when you accept possible charges. The route tries Gemini, then Grok, then OpenAI for configured keys. Set `OPENAI_IMAGE_MODEL` or `XAI_IMAGE_MODEL` to override the respective model. Generated images are stored privately and shown through expiring signed links.
 - Google's Gemini 3.1 Flash Image API model has no free tier. Image generation still depends on provider account access, model availability, quota, and billing status.
-- API roles: task-specific routing tries configured provider routes until a complete response succeeds. DeepSeek, Anthropic, OpenAI, Shannon, and Cloudflare can serve as configured fallbacks without a second provider-enable flag; their paid usage can incur charges. Non-free OpenRouter model overrides and image generation still require explicit opt-in flags. Image attachments can also be passed to supported vision routes.
+- API roles: normal chat tries the six selected free-only routes sequentially and withholds a draft until it is accepted. Think mode asks all eligible non-cooled routes in parallel, compares their answers, then produces a single synthesized response. Image generation is separate and may have different pricing. Image attachments are passed only to routes configured to accept image inputs.
 
 ## Deploy the Edge Function
 
@@ -136,7 +136,7 @@ The root `render.yaml` targets the `main` branch and sets auto-deploy to commit.
 
 ## Free-tier notes
 
-The router is best-effort: it buffers each provider response and falls back on errors, timeouts, empty output, or known truncation. Ordinary chat uses a 60-second overall provider budget with shorter per-provider attempts; research, tool execution, and attachment requests retain a longer budget. A configured paid-provider key makes that provider eligible as a fallback, so monitor pricing and balance. OpenRouter non-free model overrides still require `ENABLE_PAID_FALLBACK=true`; image-generation APIs require `ENABLE_PAID_IMAGE_GENERATION=true`.
+The router is best-effort: it buffers each provider response and fails over on errors, timeouts, empty output, truncation, or an explicit no-reliable-answer handoff. Normal chat never shows a partial draft from a provider that fails. Think mode compares candidates and retries synthesis with another successful route if needed. Provider cooldowns, including daily quota reset times, persist in Supabase. All text-chat model overrides must remain on the documented free routes; Venice stays disabled unless the owner explicitly enables its separately metered API route.
 
 ## Security
 
@@ -148,7 +148,7 @@ The router is best-effort: it buffers each provider response and falls back on e
 - CORS does not use a wildcard: it allows this app's HTTPS Render hosts matching `mahi-ai*.onrender.com`, HTTP(S) localhost/127.0.0.1/IPv6-loopback on any port, and the explicit defaults. For a custom frontend domain, set `MAHI_AI_ALLOWED_ORIGINS` to a comma-separated list of exact origins, including scheme and optional port, without paths or trailing slashes. These custom origins extend (rather than replace) the defaults.
 - Rejected origins receive only a safe error response with their origin echoed for CORS visibility; every non-preflight request from a rejected origin still stops with `403 Origin not allowed` before authentication or database work. The frontend distinguishes offline, CORS/origin rejection, and likely function reachability problems.
 - Provider keys remain in Supabase Edge Function secrets and must never be placed in GitHub or browser files.
-- Provider latency and reliability scores guide routing only within a warm Edge Function isolate and reset after a cold start. Configured keys enable provider fallback routes; request-level cooldowns help move away from routes that recently failed.
+- Provider health samples are isolate-local, while provider cooldown timestamps are persisted in the service-role-only Supabase table `mahi_ai_provider_cooldowns`. This prevents cold-started Edge Function instances from repeatedly trying a provider whose daily free quota is exhausted.
 - This rate limit is per guest-user ID, not a complete anti-abuse system: anonymous sessions can be recreated. Add a trusted gateway/IP-level limit or require verified accounts before treating it as a hard quota.
 - Guest accounts do not carry across browsers or devices unless users later link a sign-in identity.
 
