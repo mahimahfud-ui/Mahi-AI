@@ -30,7 +30,7 @@ The router supports the union of provider names already present in the older pro
 | Mistral | `MISTRAL_API_KEY` | `MISTRAL_MODEL` or `mistral-small-latest` |
 | Shannon AI | `SHANNON_API_KEY` | `SHANNON_MODEL` or `shannon-3-lite` |
 | DeepSeek | `DEEPSEEK_API_KEY` | `DEEPSEEK_MODEL` or `deepseek-chat` |
-| Anthropic | `ANTHROPIC_API_KEY` | `ANTHROPIC_MODEL` or `claude-3-5-haiku-latest` |
+| Anthropic | `ANTHROPIC_API_KEY` | `ANTHROPIC_MODEL` or `claude-haiku-5-5` |
 | Cloudflare Workers AI | `CLOUDFLARE_API_TOKEN` or `CLOUDFLARE_API_KEY`, plus `CLOUDFLARE_ACCOUNT_ID` | `CLOUDFLARE_MODEL` or `@cf/meta/llama-3.3-70b-instruct-fp8-fast` |
 | AI Horde | `AI_HORDE_API_KEY` (optional) | online worker models discovered dynamically; anonymous fallback is available |
 
