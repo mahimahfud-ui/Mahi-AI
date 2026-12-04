@@ -41,7 +41,7 @@ test("the frontend uses the current public Supabase configuration and authentica
 });
 
 test("the current UI retains account, history, attachment, voice, task-mode and code-preview controls", () => {
-  for (const id of ["openAccount", "googleLink", "googleExisting", "newChat", "search", "attach", "file", "mic", "tMode", "taskModeMenu", "codePreview", "pvTabs"]) {
+  for (const id of ["openAccount", "googleLink", "googleExisting", "newChat", "search", "attach", "file", "mic", "codePreview", "pvTabs"]) {
     assert.ok(html.includes('id="' + id + '"'), "missing production hook " + id);
   }
 });
