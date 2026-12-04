@@ -27,7 +27,7 @@ test("Think Mode is a premium icon-only button with an accessible label and acti
   assert.match(button, /viewBox="0 0 28 28"/);
   assert.match(button, /linearGradient id="thinkIconStroke"/);
   assert.match(button, /<path d="m22\.3 2\.7/);
-  assert.doesNotMatch(button, /<span|>Think</span>/, "no visible Think text should be rendered");
+  assert.ok(!button.includes("<span") && !button.includes(">Think</span>"), "no visible Think text should be rendered");
   assert.match(html, /#thinkMode>span\{display:none!important\}/);
   assert.match(html, /#thinkMode\{[^}]*width:38px!important[^}]*height:38px!important[^}]*border-radius:12px!important/);
   assert.match(html, /#thinkMode\.on\{[^}]*0 0 22px color-mix\(in srgb,var\(--ac\) 30%,transparent\)/);
