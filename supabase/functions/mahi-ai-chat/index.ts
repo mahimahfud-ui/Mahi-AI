@@ -785,26 +785,18 @@ async function fetchProviderWithGatewayFallback(
   return await fetchWithTimeout(directUrl, init, timeoutMs);
 }
 
-function providerIsConfigured(name: string, task = "general"): boolean {
-  // A configured API key is explicit opt-in to include that provider in the
-  // fallback cascade. Preferred providers are tried first; additional providers
-  // are only attempted when earlier routes fail, time out, or are cooling down.
-  // This avoids silently ignoring keys because a separate ENABLE_* flag was absent.
-  if (name === "gemini") return configuredSecret(["GEMINI_API_KEY", "GOOGLE_GEMINI_API_KEY"]);
-  if (name === "groq") return configuredSecret(["GROQ_API_KEY"]);
+function providerIsConfigured(name: string, _task = "general"): boolean {
   if (name === "openrouter") return configuredSecret(["OPENROUTER_API_KEY"]);
-  if (name === "cloudflare") return configuredSecret(["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_API_KEY", "Cloudflare"]);
-  if (name === "shannon") return configuredSecret(["SHANNON_API_KEY", "SHANNONAI_API_KEY", "SHANNON_AI_API_KEY", "Shannon AI"]);
-  if (name === "deepseek") return configuredSecret(["DEEPSEEK_API_KEY", "DeepSeek"]);
-  if (name === "mistral") return configuredSecret(["MISTRAL_API_KEY"]);
-  if (name === "nvidia") return configuredSecret(["NVIDIA_API_KEY"]);
-  if (name === "venice") return configuredSecret(["VENICE_API_KEY", "VENICEAI_API_KEY", "VENICE", "Venice AI"]);
-  // Configured OpenAI and Anthropic keys are available as late fallbacks for
-  // ordinary chats as well as coding tasks, rather than being coding-only or flag-gated.
-  if (name === "openai") return configuredSecret(["OPENAI_API_KEY"]);
-  if (name === "anthropic") return configuredSecret(["ANTHROPIC_API_KEY"]);
+  if (name === "openference") return configuredSecret(["OPENFERENCE_API_KEY"]);
+  if (name === "anonrouter") return configuredSecret(["ANONROUTER_API_KEY"]);
+  if (name === "unorouter") return configuredSecret(["UNOROUTER_API_KEY"]);
+  if (name === "aihorde") return configuredSecret(["AI_HORDE_API_KEY", "HORDE_API_KEY"]);
+  // Venice API free-tier eligibility varies by account; require explicit owner opt-in.
+  if (name === "venice") return flagEnabled("VENICE_FREE_ACCESS_ENABLED") &&
+    configuredSecret(["VENICE_API_KEY"]);
   return false;
 }
+
 type ProviderHealthSample = {
   successes: number;
   failures: number;
@@ -872,58 +864,27 @@ function shouldPreferVenice(prompt: string): boolean {
   return isPornRelatedPrompt(prompt);
 }
 
-function providerOrder(task: string, hasInlineAttachments = false, hasInlineImages = false, prompt = "", includeCoolingDown = false): string[] {
-  let preferred: string[];
-  if (isPornRelatedPrompt(prompt) && !hasInlineAttachments) {
-    // Uncensored: OpenRouter first, then Venice
-    preferred = ["openrouter", "venice", "groq", "mistral", "deepseek", "gemini", "shannon", "nvidia", "cloudflare", "anthropic", "openai"];
-  } else if (hasInlineAttachments) {
-    preferred = ["gemini", "openrouter", "shannon", "deepseek", "groq", "nvidia", "cloudflare", "mistral", "venice", "anthropic", "openai"];
-    if (!hasInlineImages) preferred = ["gemini", "groq", "openrouter", "cloudflare", "shannon", "deepseek", "nvidia", "mistral", "venice", "anthropic", "openai"];
-  } else if (task === "coding") {
-    preferred = ["groq", "gemini", "openrouter", "openai", "venice", "shannon", "deepseek", "nvidia", "cloudflare", "mistral", "anthropic"];
-  } else if (task === "study") {
-    preferred = ["gemini", "openrouter", "deepseek", "anthropic", "openai", "groq", "nvidia", "cloudflare", "mistral", "shannon", "venice"];
-  } else if (task === "web_research" || task === "code_execution") {
-    preferred = ["gemini", "openrouter", "groq", "venice", "shannon", "deepseek", "nvidia", "cloudflare", "mistral", "anthropic", "openai"];
-  } else if (task === "reasoning") {
-    preferred = ["gemini", "openrouter", "shannon", "groq", "deepseek", "nvidia", "cloudflare", "mistral", "venice", "anthropic", "openai"];
-  } else if (task === "creative") {
-    preferred = ["gemini", "groq", "openrouter", "cloudflare", "shannon", "deepseek", "nvidia", "mistral", "venice", "anthropic", "openai"];
-  } else {
-    preferred = ["groq", "gemini", "openrouter", "cloudflare", "shannon", "deepseek", "nvidia", "mistral", "venice", "anthropic", "openai"];
-  }
-
-  const fallback = isPornRelatedPrompt(prompt) && !hasInlineAttachments
-    ? ["openrouter", "venice", "groq", "mistral", "deepseek", "gemini", "shannon", "nvidia", "cloudflare", "anthropic", "openai"]
-    : ["gemini", "groq", "openrouter", "cloudflare", "shannon", "deepseek", "nvidia", "mistral", "venice", "anthropic", "openai"];
-  // Only configured providers are eligible. Inline media must not be sent to
-  // text-only providers that cannot inspect the attachment bytes.
-  const configured = [...new Set([...preferred, ...fallback])]
-    .filter((name) => providerIsConfigured(name, task) &&
-      !(hasInlineAttachments && (name === "venice" || name === "shannon")));
+function providerOrder(
+  _task: string,
+  hasInlineAttachments = false,
+  _hasInlineImages = false,
+  prompt = "",
+  includeCoolingDown = false
+): string[] {
+  const preferred = isPornRelatedPrompt(prompt) && !hasInlineAttachments
+    ? ["venice", "openrouter", "openference", "anonrouter", "unorouter", "aihorde"]
+    : ["openrouter", "anonrouter", "openference", "unorouter", "venice", "aihorde"];
+  const configured = preferred.filter((name) =>
+    providerIsConfigured(name) && !(hasInlineAttachments && name === "aihorde")
+  );
   const healthy = configured.filter((name) => !providerIsCoolingDown(name));
-  const candidates = includeCoolingDown ? configured : (healthy.length ? healthy : configured);
-  const preferredRank = new Map<string, number>(preferred.map((name, index) => [name, index] as const));
-  const score = (name: string): number => {
-    const rank = preferredRank.get(name) ?? 99;
-    const stats = providerHealth.get(name);
-    const sampleCount = stats?.samples || 0;
-    const failureRate = sampleCount ? (stats?.failures || 0) / sampleCount : 0;
-    const latencyPenalty = stats ? Math.min(stats.averageLatencyMs / 1000, 15) * 0.75 : 0;
-    const paidFallbackPenalty = ["deepseek", "anthropic"].includes(name) ||
-      (name === "openai" && task !== "coding") ||
-      (name === "shannon" && !shouldPreferVenice(prompt)) ? 14 : 0;
-    return rank * 40 + failureRate * 6 + latencyPenalty + paidFallbackPenalty;
-  };
-  return candidates.sort((a, b) => score(a) - score(b) ||
-    (preferredRank.get(a) ?? 99) - (preferredRank.get(b) ?? 99));
+  return includeCoolingDown || healthy.length === 0 ? configured : healthy;
 }
 
 function applyProviderPrefs(order: string[], config: MahiAIAdminConfig): string[] {
   const prefs = config.providers || {};
   let list = order.filter((name) => prefs[name]?.enabled !== false);
-  if (!list.length) list = order;
+  // Do not silently re-enable providers when the owner has disabled them all.
   if (config.loadBalance === false || list.length < 2) return list;
   const tier = list.slice(0, Math.min(4, list.length));
   const rest = list.slice(tier.length);
@@ -933,15 +894,35 @@ function applyProviderPrefs(order: string[], config: MahiAIAdminConfig): string[
   return [first, ...tier.filter((name) => name !== first), ...rest];
 }
 
-function openRouterModel(task: string): string {
-  // Provider routing: paid model overrides work without ENABLE_PAID_FALLBACK.
-  const specificName = task === "coding" ? "OPENROUTER_CODING_MODEL"
-    : task === "reasoning" ? "OPENROUTER_REASONING_MODEL" : "";
-  const specific = specificName ? envFirst([specificName]) : undefined;
-  const general = envFirst(["OPENROUTER_MODEL"]);
-  if (specific) return specific;
-  if (general) return general;
-  return "openrouter/free";
+function openRouterModel(_task: string): string {
+  const configured = envFirst(["OPENROUTER_MODEL"]);
+  return configured === "openrouter/free" || configured.endsWith(":free") ? configured : "openrouter/free";
+}
+function anonRouterModel(): string {
+  const configured = envFirst(["ANONROUTER_MODEL"]);
+  return configured === "anonrouter/free" || configured.endsWith(":free") ? configured : "anonrouter/free";
+}
+function unoRouterModel(): string {
+  const configured = envFirst(["UNOROUTER_MODEL"]);
+  return configured.endsWith(":free") ? configured : "agnes-2.0-flash:free";
+}
+function openferenceModel(): string {
+  const configured = envFirst(["OPENFERENCE_MODEL"]);
+  const allowed = ["DeepSeek-V4.1-Flash-1017-Free", "GLM-5.3-Flash-Free"];
+  return allowed.includes(configured) ? configured : "DeepSeek-V4.1-Flash-1017-Free";
+}
+async function resolveAIHordeModel(key: string): Promise<string> {
+  const configured = envFirst(["AI_HORDE_MODEL"]);
+  if (configured) return configured;
+  const response = await fetchWithTimeout("https://oai.aihorde.net/v1/models", {
+    headers: { "Authorization": "Bearer " + key }
+  }, 7000);
+  if (!response.ok) throw new Error("AI Horde model list unavailable: " + response.status);
+  const payload = await response.json();
+  const models = Array.isArray(payload?.data) ? payload.data : [];
+  const chosen = models.find((item: any) => typeof item?.id === "string" && item.id.trim());
+  if (!chosen) throw new Error("AI Horde currently has no online chat model");
+  return chosen.id;
 }
 
 // Internal routing note: The runtime does not currently record which Gemini model succeeded; never infer the exact upstream model from a configured default.
@@ -960,9 +941,8 @@ type MahiAIAdminConfig = {
   blockedUsers?: string[]; maintenance?: { enabled: boolean; message: string };
   announcement?: string; templates?: { title: string; prompt: string }[];
 };
-const KNOWN_PROVIDERS = ["gemini","groq","openrouter","cloudflare","shannon","deepseek","nvidia","mistral","venice","anthropic","openai"];
-// Public nicknames intentionally hide upstream provider and model names.
-const PUBLIC_MODEL_PROVIDERS: Record<string, string> = { nova: "gemini", pulse: "groq", orbit: "openrouter", sage: "deepseek", ember: "venice" };
+const KNOWN_PROVIDERS = ["openrouter","openference","anonrouter","unorouter","aihorde","venice"];
+// Model aliases are disabled; routes below are explicitly free-only.
 let providerRotation = 0;
 const ADMIN_CONFIG_ID = "global";
 const ADMIN_CONFIG_CACHE_TTL_MS = 10000;
@@ -1892,82 +1872,28 @@ async function callGemini(messages: ChatMessage[], task: string, timeoutMs = 450
   }
   throw new Error(lastError);
 }
-async function callProvider(name: string, messages: ChatMessage[], task: string, timeoutMs = 45000, systemOverride?: string): Promise<{ text: string; provider: string }> {
-  if (name === "gemini") return { text: await callGemini(messages, task, timeoutMs, systemOverride), provider: name };
-  if (name === "shannon") {
-    const key = envFirst(["SHANNON_API_KEY", "SHANNONAI_API_KEY", "SHANNON_AI_API_KEY", "Shannon AI"]);
-    if (!key) throw new Error("Not configured");
-    const model = envFirst(["SHANNON_MODEL"]) || "shannon-3";
-    return { text: await openAICompatible(name, "https://api.shannon-ai.com/v1/chat/completions", key, model, messages, {}, timeoutMs, systemOverride), provider: name };
+async function callProvider(
+  name: string,
+  messages: ChatMessage[],
+  task: string,
+  timeoutMs = 45000,
+  systemOverride?: string
+): Promise<{ text: string; provider: string }> {
+  // Stream all provider calls, including Openference which requires stream=true on free models.
+  const stream = await startProviderStream(name, messages, task, [], timeoutMs, systemOverride || "");
+  let answer = "";
+  try {
+    while (true) {
+      const next = await stream.iterator.next();
+      if (next.done) break;
+      if (next.value) answer += next.value;
+      if (answer.length > 180000) throw new Error("Provider response exceeded the supported response size");
+    }
+    if (!answer.trim()) throw new Error(name + " returned no text");
+    return { text: answer.trim(), provider: name };
+  } finally {
+    try { stream.cleanup(); } catch (_) {}
   }
-  if (name === "groq") {
-    const key = envFirst(["GROQ_API_KEY"]);
-    if (!key) throw new Error("Not configured");
-    return { text: await openAICompatible(name, "https://api.groq.com/openai/v1/chat/completions", key, envFirst(["GROQ_MODEL"]) || "openai/gpt-oss-20b", messages, {}, timeoutMs, systemOverride), provider: name };
-  }
-  if (name === "openrouter") {
-    const key = envFirst(["OPENROUTER_API_KEY"]);
-    if (!key) throw new Error("Not configured");
-    return { text: await openAICompatible(name, "https://openrouter.ai/api/v1/chat/completions", key, openRouterModel(task), messages, { "HTTP-Referer": "https://github.com/mahimahfud-ui/Mahi-AI", "X-Title": "MahiCloud" }, timeoutMs, systemOverride), provider: name };
-  }
-  if (name === "deepseek") {
-    const key = envFirst(["DEEPSEEK_API_KEY", "DeepSeek"]);
-    if (!key) throw new Error("Not configured");
-    const model = envFirst(["DEEPSEEK_MODEL"]) || "deepseek-flash";
-    return { text: await openAICompatible(name, "https://api.deepseek.com/chat/completions", key, model, messages, {}, timeoutMs, systemOverride), provider: name };
-  }
-  if (name === "nvidia") {
-    const key = envFirst(["NVIDIA_API_KEY"]);
-    if (!key) throw new Error("Not configured");
-    const model = task === "coding"
-      ? envFirst(["NVIDIA_CODING_MODEL"]) || "qwen/qwen2.5-coder-32b-instruct"
-      : envFirst(["NVIDIA_MODEL"]) || "openai/gpt-oss-20b";
-    return { text: await openAICompatible(name, "https://integrate.api.nvidia.com/v1/chat/completions", key, model, messages, {}, timeoutMs, systemOverride), provider: name };
-  }
-  if (name === "cloudflare") {
-    const key = cloudflareApiToken();
-    if (!key) throw new Error("Not configured");
-    const accountId = await resolveCloudflareAccountId(key);
-    const url = "https://api.cloudflare.com/client/v4/accounts/" + encodeURIComponent(accountId) + "/ai/v1/chat/completions";
-    const model = envFirst(["CLOUDFLARE_MODEL"]) || "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
-    return { text: await openAICompatible(name, url, key, model, messages, { "cf-aig-gateway-id": (envFirst(["CLOUDFLARE_AI_GATEWAY_ID"]) || "mahicloud") }, timeoutMs, systemOverride), provider: name };
-  }
-  if (name === "venice") {
-    const key = envFirst(["VENICE_API_KEY", "VENICEAI_API_KEY", "VENICE", "Venice AI"]);
-    if (!key) throw new Error("Not configured");
-    const model = envFirst(["VENICE_MODEL"]) || "zai-org-glm-5";
-    return { text: await openAICompatible(name, "https://api.venice.ai/api/v1/chat/completions", key, model, messages, {}, timeoutMs, systemOverride), provider: name };
-  }
-  if (name === "mistral") {
-    const key = envFirst(["MISTRAL_API_KEY"]);
-    if (!key) throw new Error("Not configured");
-    return { text: await openAICompatible(name, "https://api.mistral.ai/v1/chat/completions", key, envFirst(["MISTRAL_MODEL"]) || "mistral-small-latest", messages, {}, timeoutMs, systemOverride), provider: name };
-  }
-  if (name === "openai") {
-    const key = envFirst(["OPENAI_API_KEY"]);
-    if (!key) throw new Error("Not configured");
-    return { text: await openAICompatible(name, "https://api.openai.com/v1/chat/completions", key, envFirst(["OPENAI_MODEL"]) || "gpt-4.1-mini", messages, {}, timeoutMs, systemOverride), provider: name };
-  }
-  if (name === "anthropic") {
-    const key = envFirst(["ANTHROPIC_API_KEY"]);
-    if (!key) throw new Error("Not configured");
-    const response = await fetchWithTimeout("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model: envFirst(["ANTHROPIC_MODEL"]) || "claude-sonnet-4-5",
-        max_tokens: MAX_OUTPUT_TOKENS,
-        system: systemOverride || systemPrompt(task),
-        messages: messages.map((m) => ({ role: m.role === "assistant" ? "assistant" : "user", content: m.content }))
-      })
-    }, timeoutMs);
-    if (!response.ok) throw new Error(await readProviderError(response));
-    const result = await response.json();
-    const text = (result?.content || []).map((part: any) => part.text || "").join("");
-    if (!text.trim()) throw new Error("Anthropic returned no text");
-    return { text: text.trim(), provider: name };
-  }
-  throw new Error("Unknown provider");
 }
 
 type UsageReservation = {
@@ -2193,154 +2119,48 @@ async function startProviderStream(name: string, messages: ChatMessage[], task: 
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   let url = "";
   let body: Record<string, unknown> = {};
-  let useGemini = false;
-  let useAnthropic = false;
 
   const chatMessages: any[] = [
     { role: "system", content: systemPrompt(task, name, adminInstructionContext) },
-    ...messages
+    ...messages.map((message) => ({ role: message.role, content: message.content }))
   ];
-  if (name === "gemini") {
-    const key = envFirst(["GEMINI_API_KEY", "GOOGLE_GEMINI_API_KEY"]);
-    if (!key) { cleanup(); throw new Error("Not configured"); }
-    const model = envFirst(["GEMINI_MODEL"]) || "gemini-3.5-flash-lite";
-    const normalized = messages[0]?.role === "assistant" ? messages.slice(1) : messages;
-    const latestPrompt = [...normalized].reverse().find((m) => m.role === "user")?.content || "";
-    const hasInlineAttachments = attachments.some((item) => item.inline && item.base64);
-    const useWebSearch = (task === "web_research" || shouldUseWebSearch(latestPrompt)) && !hasInlineAttachments;
-    const useUrlContext = shouldUseUrlContext(latestPrompt) && !hasInlineAttachments;
-    const useCodeExecution = (task === "code_execution" || shouldUseCodeExecution(latestPrompt)) && !hasInlineAttachments;
-    const geminiTools: Record<string, unknown>[] = [];
-    if (useWebSearch) geminiTools.push({ google_search: {} });
-    if (useUrlContext) geminiTools.push({ url_context: {} });
-    if (useCodeExecution) geminiTools.push({ code_execution: {} });
-    const geminiSystem = systemPrompt(task, name, adminInstructionContext) + (useWebSearch
-      ? " This request needs current information: use the built-in Google Search tool, base factual claims on retrieved pages, and include links from returned grounding metadata. If the search tool produces no sources, clearly say which facts you could not verify."
-      : "") + (useUrlContext
-      ? " Read and analyze the public URL(s) supplied in the user's prompt using URL Context. Do not pretend to access pages that retrieval reports as unavailable."
-      : "") + (useCodeExecution
-      ? " Use sandboxed Python code execution to check calculations or analyze data when necessary. Base numerical answers on actual tool results."
-      : "");
-    url = "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) +
-      ":streamGenerateContent?alt=sse";
-    headers["x-goog-api-key"] = key;
-    body = {
-      systemInstruction: { parts: [{ text: geminiSystem }] },
-      contents: normalized.map((m, index) => {
-        const parts: Record<string, unknown>[] = [{ text: m.content }];
-        if (m.role === "user" && index === normalized.length - 1) {
-          for (const attachment of attachments) {
-            if (attachment.inline && attachment.base64 && attachment.mimeType) {
-              parts.push({ inline_data: { mime_type: attachment.mimeType, data: attachment.base64 } });
-            }
-          }
-        }
-        return { role: m.role === "assistant" ? "model" : "user", parts };
-      }),
-      generationConfig: { temperature: 0.3, maxOutputTokens: MAX_OUTPUT_TOKENS },
-      ...(geminiTools.length ? { tools: geminiTools } : {})
-    };
-    useGemini = true;
-  } else if (name === "anthropic") {
-    const key = envFirst(["ANTHROPIC_API_KEY"]);
-    if (!key) { cleanup(); throw new Error("Not configured"); }
-    url = "https://api.anthropic.com/v1/messages";
-    headers["x-api-key"] = key;
-    headers["anthropic-version"] = "2023-06-01";
-    body = {
-      model: envFirst(["ANTHROPIC_MODEL"]) || "claude-sonnet-4-5",
-      max_tokens: MAX_OUTPUT_TOKENS,
-      system: systemPrompt(task, name, adminInstructionContext),
-      messages: messages.map((m) => ({ role: m.role, content: m.content })),
-      stream: true
-    };
-    useAnthropic = true;
-  } else {
-    let key = "";
-    if (name === "shannon") {
-      key = envFirst(["SHANNON_API_KEY", "SHANNONAI_API_KEY", "SHANNON_AI_API_KEY", "Shannon AI"]);
-      url = "https://api.shannon-ai.com/v1/chat/completions";
-    } else if (name === "groq") { key = envFirst(["GROQ_API_KEY"]); url = "https://api.groq.com/openai/v1/chat/completions"; }
-    else if (name === "openrouter") {
-      key = envFirst(["OPENROUTER_API_KEY"]);
-      url = "https://openrouter.ai/api/v1/chat/completions";
-      headers["HTTP-Referer"] = "https://github.com/mahimahfud-ui/Mahi-AI";
-      headers["X-Title"] = "MahiCloud";
-    } else if (name === "deepseek") {
-      key = envFirst(["DEEPSEEK_API_KEY", "DeepSeek"]);
-      url = "https://api.deepseek.com/chat/completions";
-    } else if (name === "venice") { key = envFirst(["VENICE_API_KEY", "VENICEAI_API_KEY", "VENICE", "Venice AI"]); url = "https://api.venice.ai/api/v1/chat/completions"; }
-    else if (name === "mistral") { key = envFirst(["MISTRAL_API_KEY"]); url = "https://api.mistral.ai/v1/chat/completions"; }
-    else if (name === "openai") { key = envFirst(["OPENAI_API_KEY"]); url = "https://api.openai.com/v1/chat/completions"; }
-    else if (name === "nvidia") {
-      key = envFirst(["NVIDIA_API_KEY"]);
-      url = "https://integrate.api.nvidia.com/v1/chat/completions";
-    } else if (name === "cloudflare") {
-      key = cloudflareApiToken();
-      if (key) {
-        try {
-          const accountId = await resolveCloudflareAccountId(key);
-          url = "https://api.cloudflare.com/client/v4/accounts/" + encodeURIComponent(accountId) + "/ai/v1/chat/completions";
-          headers["cf-aig-gateway-id"] = (envFirst(["CLOUDFLARE_AI_GATEWAY_ID"]) || "mahicloud");
-        } catch (error) {
-          cleanup();
-          throw error;
-        }
-      }
-    }
-    if (!key) { cleanup(); throw new Error("Not configured"); }
-    headers.Authorization = "Bearer " + key;
-    let model = "";
-    if (name === "shannon") model = envFirst(["SHANNON_MODEL"]) || "shannon-3";
-    else if (name === "groq") model = envFirst(["GROQ_MODEL"]) || "openai/gpt-oss-20b";
-    else if (name === "openrouter") model = openRouterModel(task);
-    else if (name === "deepseek") model = envFirst(["DEEPSEEK_MODEL"]) || "deepseek-flash";
-    else if (name === "venice") model = envFirst(["VENICE_MODEL"]) || "zai-org-glm-5";
-    else if (name === "mistral") model = envFirst(["MISTRAL_MODEL"]) || "mistral-small-latest";
-    else if (name === "openai") model = envFirst(["OPENAI_MODEL"]) || "gpt-4.1-mini";
-    else if (name === "nvidia") model = task === "coding"
-      ? envFirst(["NVIDIA_CODING_MODEL"]) || "qwen/qwen2.5-coder-32b-instruct"
-      : envFirst(["NVIDIA_MODEL"]) || "openai/gpt-oss-20b";
-    else if (name === "cloudflare") model = envFirst(["CLOUDFLARE_MODEL"]) || "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
-    if (["openai", "openrouter", "deepseek", "venice", "mistral"].includes(name) && attachments.some((item) =>
-      item.inline && item.base64 && item.mimeType.startsWith("image/"))) {
-      const lastUserIndex = chatMessages.map((message: any) => message.role).lastIndexOf("user");
-      if (lastUserIndex >= 0) {
-        const imageInputs = attachments
-          .filter((item) => item.inline && item.base64 && item.mimeType.startsWith("image/"))
-          .map((item) => ({
-            type: "image_url",
-            image_url: { url: "data:" + item.mimeType + ";base64," + item.base64 }
-          }));
-        chatMessages[lastUserIndex].content = [
-          { type: "text", text: String(chatMessages[lastUserIndex].content || "") },
-          ...imageInputs
-        ];
-      }
-    }
-    const resourceTools = name === "openrouter" && task === "web_research" ? [
-      {
-        type: "openrouter:web_search",
-        parameters: {
-          engine: "auto",
-          max_results: 5,
-          max_total_results: 5,
-          search_context_size: "medium"
-        }
-      },
-      {
-        type: "openrouter:web_fetch",
-        parameters: { engine: "openrouter", max_content_tokens: 12000 }
-      }
-    ] : undefined;
-    body = {
-      model, messages: chatMessages, temperature: 0.3, max_tokens: MAX_OUTPUT_TOKENS, stream: true,
-      ...(resourceTools ? {
-        tools: resourceTools,
-        stop_server_tools_when: [{ type: "step_count_is", step_count: 2 }]
-      } : {})
-    };
+  const providerConfig: Record<string, { keyNames: string[]; url: string; model: string }> = {
+    openrouter: { keyNames: ["OPENROUTER_API_KEY"], url: "https://openrouter.ai/api/v1/chat/completions", model: openRouterModel(task) },
+    openference: { keyNames: ["OPENFERENCE_API_KEY"], url: "https://api.openference.com/v1/chat/completions", model: openferenceModel() },
+    anonrouter: { keyNames: ["ANONROUTER_API_KEY"], url: "https://api.anonrouter.ai/v1/chat/completions", model: anonRouterModel() },
+    unorouter: { keyNames: ["UNOROUTER_API_KEY"], url: "https://api.unorouter.com/v1/chat/completions", model: unoRouterModel() },
+    aihorde: { keyNames: ["AI_HORDE_API_KEY", "HORDE_API_KEY"], url: "https://oai.aihorde.net/v1/chat/completions", model: "" },
+    venice: { keyNames: ["VENICE_API_KEY"], url: "https://api.venice.ai/api/v1/chat/completions", model: "deepseek-v4-1-flash-1017-uncensored" }
+  };
+  const selected = providerConfig[name];
+  if (!selected) { cleanup(); throw new Error("Provider is not in the free-only allowlist"); }
+  const key = envFirst(selected.keyNames);
+  if (!key) { cleanup(); throw new Error("Not configured"); }
+  if (name === "venice" && !flagEnabled("VENICE_FREE_ACCESS_ENABLED")) {
+    cleanup();
+    throw new Error("Venice is disabled until free API access is confirmed in its dashboard");
   }
+  const model = name === "aihorde" ? await resolveAIHordeModel(key) : selected.model;
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json", "Authorization": "Bearer " + key, "X-Title": "MahiCloud"
+  };
+  if (name === "openrouter") headers["HTTP-Referer"] = "https://github.com/mahimahfud-ui/Mahi-AI";
+  // Shared free routes have smaller output budgets; keep them inside conservative limits.
+  const maxTokens = name === "anonrouter" ? 1024 : 4096;
+  const streamMessages = chatMessages.map((message: any) => ({ ...message }));
+  if (["openrouter", "openference", "anonrouter", "unorouter", "venice"].includes(name) &&
+      attachments.some((item) => item.inline && item.base64 && item.mimeType.startsWith("image/"))) {
+    const lastUserIndex = streamMessages.map((message: any) => message.role).lastIndexOf("user");
+    if (lastUserIndex >= 0) {
+      const imageInputs = attachments.filter((item) => item.inline && item.base64 && item.mimeType.startsWith("image/"))
+        .map((item) => ({ type: "image_url", image_url: { url: "data:" + item.mimeType + ";base64," + item.base64 } }));
+      streamMessages[lastUserIndex].content = [
+        { type: "text", text: String(streamMessages[lastUserIndex].content || "") }, ...imageInputs
+      ];
+    }
+  }
+  url = selected.url;
+  body = { model, messages: streamMessages, temperature: 0.3, max_tokens: maxTokens, stream: true };
 
   let headerTimer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -2379,44 +2199,11 @@ async function startProviderStream(name: string, messages: ChatMessage[], task: 
       }
     }
     if (!response.ok) {
-      let reason = await readProviderError(response);
-      if (useGemini && canRetryGeminiModel(reason)) {
-        const encodedCurrentModel = url.split("/models/")[1]?.split(":")[0] || "";
-        const currentModel = (() => {
-          try { return decodeURIComponent(encodedCurrentModel); } catch (_) { return encodedCurrentModel; }
-        })();
-        const fallbackModels = geminiModelCandidates().filter((candidate) => candidate !== currentModel);
-        for (const fallbackModel of fallbackModels) {
-          if (!canRetryGeminiModel(reason)) break;
-          const fallbackUrl = "https://generativelanguage.googleapis.com/v1beta/models/" +
-            encodeURIComponent(fallbackModel) + ":streamGenerateContent?alt=sse";
-          logStructured("warn", "gemini_model_fallback", {
-            from_model: currentModel || "configured",
-            to_model: fallbackModel,
-            reason_class: /\b429\b|quota|rate.?limit|resource.?exhausted/.test(reason.toLowerCase())
-              ? "quota_or_rate_limit" : "model_or_availability"
-          });
-          try {
-            const fallbackResponse = await request(fallbackUrl);
-            if (fallbackResponse.ok) {
-              response = fallbackResponse;
-              reason = "";
-              break;
-            }
-            reason = await readProviderError(fallbackResponse);
-          } catch (fallbackError) {
-            reason = fallbackError instanceof Error ? fallbackError.message : String(fallbackError);
-          }
-        }
-      }
-      if (!response.ok) {
-        cleanup();
-        throw new Error(reason);
-      }
+      const reason = await readProviderError(response);
+      cleanup();
+      throw new Error(reason);
     }
-    const iterator = useGemini ? readGeminiEventStream(response)
-      : useAnthropic ? readAnthropicEventStream(response)
-      : readOpenAIEventStream(response);
+    const iterator = readOpenAIEventStream(response);
     return { provider: name, iterator, cleanup };
   } catch (error) {
     if (headerTimer) clearTimeout(headerTimer);
