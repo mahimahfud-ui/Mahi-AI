@@ -2361,7 +2361,6 @@ async function startProviderStream(name: string, messages: ChatMessage[], task: 
   }
   url = selected.url;
   const requiresVision = attachments.some((item) => item.inline && item.base64 && item.mimeType.startsWith("image/"));
-  const requiresVision = attachments.some((item) => item.inline && item.base64 && item.mimeType.startsWith("image/"));
   let modelCandidates = name === "unorouter" ? unoRouterModelCandidates() : [selected.model];
   const request = async (targetUrl: string, model: string): Promise<{ response: Response; controller: AbortController }> => {
     const remaining = timeoutMs - (Date.now() - startedAt);
