@@ -51,7 +51,8 @@ test("AI Horde uses live chat-worker discovery and does not impose a false kudos
   assert.match(edge, /models: modelCandidates/);
   assert.match(edge, /max_tokens: maxTokens/);
   assert.match(edge, /name === "aihorde" \? 512/);
-  assert.match(edge, /horde: \{ context_fit: "truncate_oldest" \}/);\n  assert.doesNotMatch(edge, /horde: \{[^}]*max_kudos:/);
+  assert.match(edge, /horde: \{ context_fit: "truncate_oldest" \}/);
+  assert.doesNotMatch(edge, /horde: \{[^}]*max_kudos:/);
   assert.match(edge, /api_key_present: providerSecretConfigured\(name\)/);
   assert.match(setup, /AI_HORDE_API_KEY/);
   assert.match(setup, /anonymous key/);
