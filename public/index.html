@@ -1297,6 +1297,28 @@ body > .composer-tool-actions.is-portal-open > button:hover .composer-tool-icon 
     transform: none !important;
   }
 }
+
+/* Composer input: no separate field tint, outline, border or focus ring. */
+#composer #in,
+#composer #in:hover,
+#composer #in:focus,
+#composer #in:focus-visible,
+#composer #in:active {
+  background: transparent !important;
+  border: 0 !important;
+  outline: none !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+  -webkit-appearance: none;
+  appearance: none;
+}
+#composer .box:focus-within {
+  border-color: var(--bd) !important;
+  background: var(--s1) !important;
+  box-shadow: none !important;
+}
+#composer .box:focus-within::before { opacity: 0 !important; }
+#composer #in:focus-visible { outline: none !important; }
 </style>
 <link rel="stylesheet" href="/workspace.css?v=20261120">
 </head>
@@ -2206,26 +2228,6 @@ function previewDocument(language, source) {
   }
   if (lang === "css") {
     return shell('<style>' + escapeClosing(source, "style") + '
-/* Keep the writing surface visually quiet: focus belongs to the cursor, not a new field/card. */
-#composer #in,
-#composer #in:hover,
-#composer #in:focus,
-#composer #in:focus-visible,
-#composer #in:active {
-  background: transparent !important;
-  border: 0 !important;
-  outline: 0 !important;
-  box-shadow: none !important;
-  border-radius: 0 !important;
-  -webkit-appearance: none;
-  appearance: none;
-}
-#composer .box:focus-within {
-  border-color: color-mix(in srgb,var(--bd) 88%,transparent);
-  background: linear-gradient(155deg,color-mix(in srgb,var(--s2) 34%,var(--s1)),color-mix(in srgb,var(--s1) 97%,var(--bg)));
-  box-shadow: 0 14px 38px -24px rgba(0,0,0,.78), 0 2px 7px -4px rgba(0,0,0,.42), inset 0 1px 0 rgba(255,255,255,.055);
-}
-#composer .box:focus-within::before { opacity: .48; }
 
 </style><main><h2>CSS live preview</h2><p>Your stylesheet is applied to this preview page.</p><button>Example button</button><article>Sample content</article></main>');
   }
