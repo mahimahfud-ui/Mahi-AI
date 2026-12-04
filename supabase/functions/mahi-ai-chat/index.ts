@@ -818,15 +818,17 @@ function recordProviderOutcome(name: string, success: boolean, elapsedMs: number
   });
 }
 
-function providerCooldownMs(reason: string, provider = ""): number {
+function providerCooldownMs(reason: string, _provider = ""): number {
   const message = reason.toLowerCase();
-  if (/daily[_ -]?(?:limit|quota|usage)|daily_usage_exceeded|daily_limit_free|free-models-per-day|tokens? per day|requests? per day|per-day quota/.test(message)) {
-    if (provider === "oneaiapikey") {
-      const now = new Date();
-      const reset = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, 0, 2, 0);
-      return Math.max(60_000, reset - Date.now());
+  if (/daily[_ -]?(?:limit|quota|usage|capacity|requests?)|daily_usage_exceeded|daily_limit_free|free-models-per-day|tokens? per day|requests? per day|per-day quota|free_daily_capacity/.test(message)) {
+    const resetMatch = message.match(/(?:resets_at|reset_at|resetat)\s*[:=]\s*["']?([^,"'\s}]+)/i);
+    const providerReset = resetMatch?.[1] ? Date.parse(resetMatch[1]) : NaN;
+    if (Number.isFinite(providerReset) && providerReset > Date.now()) {
+      return Math.max(60_000, providerReset - Date.now() + 30_000);
     }
-    return 60 * 60_000;
+    const now = new Date();
+    const reset = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, 0, 2, 0);
+    return Math.max(60_000, reset - Date.now());
   }
   if (/free_lane_busy|concurrent.{0,30}(?:limit|request)|too many concurrent/.test(message)) return 45_000;
   if (/\b401\b|\b403\b|invalid api key|authentication failed|rejected the api key/.test(message)) return 5 * 60_000;
