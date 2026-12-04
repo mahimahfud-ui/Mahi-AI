@@ -8,24 +8,20 @@ const edge = fs.readFileSync(
 );
 const readme = fs.readFileSync(require.resolve("../README.md"), "utf8");
 
-test("Shannon is enabled by its configured key and uses the official OpenAI-compatible endpoint", () => {
-  assert.match(edge, /name === "shannon"\) return configuredSecret\(\["SHANNON_API_KEY", "SHANNONAI_API_KEY", "SHANNON_AI_API_KEY", "Shannon AI"\]\)/);
-  assert.match(edge, /SHANNON_API_KEY/);
-  assert.match(edge, /https:\/\/api\.shannon-ai\.com\/v1\/chat\/completions/);
-  assert.match(edge, /envFirst\(\["SHANNON_MODEL"\]\) \|\| "shannon-3"/);
-  assert.match(edge, /provider: name/);
+test("Shannon is no longer an active provider route", () => {
+  const configured = edge.slice(edge.indexOf("function providerIsConfigured"), edge.indexOf("type ProviderHealthSample"));
+  const preferred = edge.slice(edge.indexOf("function providerOrder"), edge.indexOf("function applyProviderPrefs"));
+  const activeSetup = edge.slice(edge.indexOf("async function startProviderStream"), edge.indexOf("function sseEvent"));
+  assert.doesNotMatch(configured + preferred + activeSetup, /shannon/i);
+  assert.doesNotMatch(readme, /SHANNON_API_KEY|Shannon API docs|Shannon usage/i);
 });
 
-test("text-only providers are excluded from inline media fallback routes", () => {
-  assert.match(edge, /preferred = \["gemini", "openrouter", "shannon", "deepseek", "groq"/);
-  assert.match(edge, /\.filter\(\(name\) => providerIsConfigured\(name, task\) &&\s*!\(hasInlineAttachments && \(name === "venice" \|\| name === "shannon"\)\)\)/);
-  assert.match(edge, /const fallback = isPornRelatedPrompt\(prompt\) && !hasInlineAttachments/);
-});
-
-test("Shannon documentation covers opt-in, pricing, and text-only support", () => {
-  assert.match(readme, /SHANNON_API_KEY/);
-  assert.match(readme, /configured key enables Shannon as a later fallback/);
-  assert.match(readme, /Shannon usage may be billed, so check pricing and account balance first/);
-  assert.match(readme, /current integration is text-only/);
-  assert.match(readme, /attachment requests continue through other eligible providers/);
+test("the setup documentation lists only the chosen free server-side providers", () => {
+  assert.match(readme, /FREE_PROVIDER_SETUP\.md/);
+  assert.match(readme, /OPENROUTER_API_KEY/);
+  assert.match(readme, /OPENFERENCE_API_KEY/);
+  assert.match(readme, /ANONROUTER_API_KEY/);
+  assert.match(readme, /UNOROUTER_API_KEY/);
+  assert.match(readme, /AI_HORDE_API_KEY/);
+  assert.match(readme, /VENICE_API_KEY/);
 });
