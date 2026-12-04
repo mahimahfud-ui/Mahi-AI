@@ -39,9 +39,9 @@ test("the application keeps live backend and safe code preview integration", () 
 });
 
 
-test("the composer writing area stays visually unboxed while focused", () => {
-  assert.match(html, /#composer #in:focus-visible[\s\S]*?background:\s*transparent\s*!important/);
+test("the composer writing surface has no border or focus ring", () => {
+  assert.match(html, /#composer \.box:focus-within[\s\S]*?border:\s*0\s*!important/);
+  assert.match(html, /#composer \.box:focus-within[\s\S]*?box-shadow:\s*none\s*!important/);
   assert.match(html, /#composer #in:focus-visible[\s\S]*?border:\s*0\s*!important/);
-  assert.match(html, /#composer #in:focus-visible[\s\S]*?box-shadow:\s*none\s*!important/);
-  assert.match(html, /#composer \.box:focus-within\s*\{[\s\S]*?border-color:\s*var\(--bd\)\s*!important/);
+  assert.match(html, /#composer #in:focus-visible[\s\S]*?outline:\s*0\s*!important/);
 });
