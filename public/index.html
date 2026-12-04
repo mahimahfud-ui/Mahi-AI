@@ -1361,14 +1361,40 @@ function readGoogleAuthPending() {
 const Api = {
   sess: null,
   async createGuestSession() {
+    const client = await getSupabaseAuthClient();
+    let result;
+    try {
+      result = await withTimeout(
+        client.auth.signInAnonymously({ options: { data: {} } }),
+        18000,
+        "Supabase guest sign-in timed out. Check your connection and retry."
+      );
+    } catch (error) {
+      if (error instanceof Error && /Failed to fetch|Load failed|NetworkError|fetch failed/i.test(error.message)) {
+        throw new Error("Supabase Auth could not be reached from this site. Check the site's network/CORS access and retry.");
+      }
+      throw error;
+    }
+    const authError = result?.error;
+    if (authError) {
+      const code = String(authError.code || authError.error_code || "").toLowerCase();
+      const status = Number(authError.status) || 0;
+      if (code === "anonymous_provider_disabled") {
+        throw new Error("Guest sign-in is disabled in Supabase. Enable Authentication → Sign In / Providers → Allow anonymous sign-ins for this project, then reload MahiCloud.");
+      }
+      if (status === 429 || code.includes("rate_limit")) {
+        throw new Error("Supabase is temporarily rate-limiting new guest sessions. Wait a little and retry.");
+      }
+      if (status >= 500) {
+        throw new Error("Supabase Auth is temporarily unavailable. Retry in a moment.");
+      }
+      throw new Error("Supabase rejected guest sign-in" + (code ? " (" + code + ")" : status ? " (HTTP " + status + ")" : "") + ". Check the project's Auth settings.");
+    }
+    const session = result?.data?.session;
+    if (!session?.access_token || !session?.user?.id || session.user.is_anonymous !== true) {
+      throw new Error("Supabase did not return a valid anonymous guest session.");
+    }
     const now = Date.now() / 1000;
-    const { response, data: session } = await boundedFetchJson(CFG.supabaseUrl + "/auth/v1/signup", {
-      method: "POST",
-      headers: baseHeaders,
-      body: JSON.stringify({ data: {} })
-    });
-    if (!response.ok) throw new Error("Could not start a guest session. Enable anonymous sign-ins in Supabase and try again.");
-    if (!session?.access_token || !session?.user?.id) throw new Error("Supabase did not return a valid guest session.");
     session.expires_at = session.expires_at || Math.floor(now) + (session.expires_in || 3600);
     try { localStorage.setItem(SESSION_KEY, JSON.stringify(session)); } catch (_) {}
     return (this.sess = session);
@@ -1455,6 +1481,10 @@ async function getSupabaseAuthClient() {
           autoRefreshToken: true,
           detectSessionInUrl: true,
           flowType: "pkce"
+        },
+        // Keep Auth calls bounded during startup, including anonymous sign-in.
+        global: {
+          fetch: (input, options) => boundedFetch(input, options || {}, 15000)
         }
       });
       client.auth.onAuthStateChange((event, session) => {
