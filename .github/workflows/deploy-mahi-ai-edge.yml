@@ -6,6 +6,7 @@ on:
     paths:
       - ".github/workflows/deploy-mahi-ai-edge.yml"
       - "supabase/functions/mahi-ai-chat/**"
+      - "supabase/functions/mahi-ai-live-token/**"
   workflow_dispatch:
 
 permissions:
@@ -45,4 +46,5 @@ jobs:
             echo "::error title=Missing Supabase deploy secret::Add the repository Actions secret SUPABASE_ACCESS_TOKEN before deploying."
             exit 1
           fi
-          supabase functions deploy mahi-ai-chat --project-ref husydmiujigyonlxbuuj --yes
+          supabase functions deploy mahi-ai-chat --project-ref shwqsljicmhflnvjqjah --yes
+          supabase functions deploy mahi-ai-live-token --project-ref shwqsljicmhflnvjqjah --yes
