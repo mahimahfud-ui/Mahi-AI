@@ -14,7 +14,8 @@ assert.ok(streamStart >= 0 && streamEnd > streamStart, "OpenAI SSE reader must e
 const streamSource = edge.slice(streamStart, streamEnd)
   .replace(": AsyncGenerator<string, void, unknown>", "")
   .replace("response: Response", "response")
-  .replace("(raw: string): string", "(raw)");
+  .replace("(raw: string): string", "(raw)")
+  .replace(/: any\b/g, "");
 const readOpenAIEventStream = vm.runInNewContext("(" + streamSource + ")", {
   TextDecoder,
   Response
