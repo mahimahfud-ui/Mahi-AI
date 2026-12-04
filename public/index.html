@@ -27,7 +27,7 @@
 <meta name="twitter:description" content="A multilingual AI assistant for clear thinking, writing, coding, research and everyday work.">
 <meta name="twitter:image" content="https://raw.githubusercontent.com/mahimahfud-ui/Mahi-AI/main/Cybernetic%20Half-Face%20Portrait.png">
 <meta name="twitter:image:alt" content="MahiCloud cybernetic portrait logo">
-<link rel="preconnect" href="https://husydmiujigyonlxbuuj.supabase.co" crossorigin>
+<link rel="preconnect" href="https://shwqsljicmhflnvjqjah.supabase.co" crossorigin>
 <link rel="preconnect" href="https://raw.githubusercontent.com" crossorigin>
 <title>MahiCloud</title>
 <style>
@@ -1170,6 +1170,7 @@ body{min-width:0}
         <textarea id="in" rows="1" maxlength="12000" placeholder="Message MahiCloud" aria-label="Message"></textarea>
         <div class="tools">
           <div class="tl">
+            <button type="button" class="tb think" id="thinkMode" aria-label="Think Mode" aria-pressed="false" title="Compare available answers and prepare one response"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 22h4M8 14.5a6 6 0 1 1 8 0c-.8.7-1 1.2-1 2H9c0-.8-.2-1.3-1-2z"/><path d="M12 3V1M4.8 5.2 3.4 3.8M19.2 5.2l1.4-1.4"/></svg><span>Think</span></button>
             <button type="button" class="ib tool labeled-tool" id="attach" aria-label="Attach files" title="Attach files · PDF, images, text and code"><svg viewBox="0 0 24 24"><path d="M21 11.5 12.3 20.2a5.5 5.5 0 0 1-7.8-7.8L13.7 3.2a3.7 3.7 0 0 1 5.2 5.2l-8.8 8.8a1.8 1.8 0 0 1-2.6-2.6L15 7.2"/></svg><span class="tool-label">Attach</span></button>
             <button type="button" class="ib tool" id="savePrompt" aria-label="Save composer text as a prompt" title="Save current text to your Prompt Library"><svg viewBox="0 0 24 24"><path d="M6 4.5h12a1.5 1.5 0 0 1 1.5 1.5v14l-7.5-4-7.5 4V6A1.5 1.5 0 0 1 6 4.5z"/><path d="M9 4.5v5h6v-5"/></svg></button>
             <button type="button" class="ib tool labeled-tool" id="mic" aria-label="Voice input" aria-pressed="false" title="Voice input · Dictate a message"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span class="tool-label">Voice</span></button>
@@ -1272,8 +1273,8 @@ const mahiBootStallTimer = window.setTimeout(() => {
 setMahiBootStage("loading application script", "Starting…");
 /* ===== 1. Backend adapter (existing MahiCloud contracts; public config only, no secrets) ===== */
 const CFG = Object.assign({
-  supabaseUrl: "https://husydmiujigyonlxbuuj.supabase.co",
-  supabasePublishableKey: "sb_publishable_zzAitNIGOutgaS5EGZKfrQ_osRrlu8U"
+  supabaseUrl: "https://shwqsljicmhflnvjqjah.supabase.co",
+  supabasePublishableKey: "sb_publishable_0CTwnNxJwNCrGXvqhdbq7Q_zW5v5C72"
 }, window.MAHI_AI_CONFIG || {});
 const SESSION_KEY = "sb-" + new URL(CFG.supabaseUrl).hostname.split(".")[0] + "-auth-token"; // same key supabase-js uses
 const baseHeaders = { apikey: CFG.supabasePublishableKey, "Content-Type": "application/json" };
@@ -2050,7 +2051,7 @@ function setBusy(v) {
   busy = v; const s = $("#send"); s.type = v ? "button" : "submit";
   s.innerHTML = v ? '<svg viewBox="0 0 24 24" style="fill:currentColor"><rect x="7" y="7" width="10" height="10" rx="2"/></svg>' : '<svg viewBox="0 0 24 24"><path d="M12 19V5M6.5 10.5 12 5l5.5 5.5"/></svg>';
   s.setAttribute("aria-label", v ? "Stop generating" : "Send message"); s.disabled = !v && !canSend();
-  ["#attach", "#mic", "#tTemp"].forEach(sel => { const b = $(sel); if (b) b.disabled = v || (sel === "#mic" && !SR); });
+  ["#attach", "#mic", "#tTemp", "#thinkMode"].forEach(sel => { const b = $(sel); if (b) b.disabled = v || (sel === "#mic" && !SR); });
 }
 /* ===== Attachments: uploaded to the existing mahi-ai-attachments bucket, sent as path references ===== */
 let pendingFiles = [];
@@ -2153,7 +2154,7 @@ async function send(text, edit) {
   }
   pendingFiles = []; renderChips();
   if (edit) { msgs = msgs.slice(0, edit.index); renderAll(); }
-  view(true); msgs.push({ role: "user", content: text || "Attached file(s).", local: Date.now(), files: files.map(p => p.file.name) }); addMsg(msgs[msgs.length - 1], msgs.length - 1);
+  view(true); msgs.push({ role: "user", content: text || "Attached file(s).", local: Date.now(), think: thinkModeEnabled, files: files.map(p => p.file.name) }); addMsg(msgs[msgs.length - 1], msgs.length - 1);
   const ai = addMsg({ role: "assistant", content: "" }, msgs.length, true);
   clearDraft(); $("#in").value = ""; grow(); setBusy(true); ctl = new AbortController(); let full = "", done = false;
   try {
@@ -2161,6 +2162,7 @@ async function send(text, edit) {
     const res = await Api.chat({
       ...(!S.temp ? (window.MahiWorkspace?.getActiveTask?.() || {}) : {}),
       conversation_id: S.temp ? null : cid, temporary_chat: S.temp, selected_model: "", branch_context: false,
+      think_mode: thinkModeEnabled,
       custom_instructions: S.instructions, response_style: S.style,
       ...(edit ? { edit_from_created_at: edit.created_at, edit_from_content: edit.content } : {}),
       messages: msgs.slice(-24).map(m => ({ role: m.role, content: m.content })), attachments: refs
@@ -2515,6 +2517,17 @@ function exportConv(fmt, id) {
 let st; $("#search").addEventListener("input", () => { hits = null; drawList(); clearTimeout(st); const q = $("#search").value.trim(); if (q.length < 2) return; st = setTimeout(async () => { try { const d = await Api.searchMessages(q); hits = new Set((d || []).map(r => r.conversation_id)); drawList(); } catch (_) {} }, 350); });
 
 /* ===== 7. Composer ===== */
+let thinkModeEnabled = false;
+function setThinkModeEnabled(enabled) {
+  thinkModeEnabled = !!enabled;
+  const button = $("#thinkMode");
+  if (!button) return;
+  button.classList.toggle("on", thinkModeEnabled);
+  button.setAttribute("aria-pressed", String(thinkModeEnabled));
+  button.title = thinkModeEnabled
+    ? "Think Mode is on · compare available answers and prepare one response"
+    : "Think Mode is off · use the normal response route";
+}
 const DRAFT_PREFIX = "mahicloud.draft.v1:";
 const DRAFT_MAX_AGE = 24 * 60 * 60 * 1000;
 function draftStorageKey(contextId = cid) { return DRAFT_PREFIX + (contextId || "new"); }
@@ -2788,6 +2801,7 @@ $("#in").addEventListener("keydown", e => {
   if (S.enterToSend || e.ctrlKey || e.metaKey) { e.preventDefault(); if (!busy) send($("#in").value); }
 });
 $("#composer").addEventListener("submit", e => { e.preventDefault(); send($("#in").value); });
+$("#thinkMode").addEventListener("click", () => setThinkModeEnabled(!thinkModeEnabled));
 $("#send").addEventListener("click", () => { if (busy && ctl) ctl.abort(); });
 let restoreComposerAfterFilePicker = false;
 $("#attach").addEventListener("pointerdown", () => { restoreComposerAfterFilePicker = document.activeElement === $("#in"); }, { passive: true });

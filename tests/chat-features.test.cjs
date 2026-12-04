@@ -10,7 +10,8 @@ test("the current composer exposes search, temporary chat, attachments and voice
     assert.ok(html.includes('id="' + id + '"'), "missing current chat control: " + id);
   }
   assert.doesNotMatch(html, /id="tMode"|taskModeMenu|Choose a work mode|TASK_MODES/);
-  assert.doesNotMatch(html, /task_mode:|think_mode:/);
+  assert.doesNotMatch(html, /task_mode:/);
+  assert.match(html, /think_mode: thinkModeEnabled/);
   assert.match(html, /searchMessages: q => Api\.rest/);
   assert.match(html, /function toggleTemp\(\)/);
   assert.match(html, /temporary_chat: S\.temp/);

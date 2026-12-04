@@ -1,6 +1,6 @@
 # MahiCloud
 
-MahiCloud is a dark, responsive multilingual chat app with task-aware provider routing, whole-response failover, and Supabase-backed guest sessions and conversation history.
+MahiCloud is a dark, responsive multilingual chat app with private sequential provider fallback, optional Think Mode answer comparison, and Supabase-backed guest sessions and conversation history.
 
 The public-facing product name is **MahiCloud**. The existing GitHub repository name and Supabase Edge Function slug remain unchanged as technical identifiers to preserve links and deployment.
 
@@ -47,7 +47,7 @@ The Supabase Google callback URL is the Google OAuth redirect URI. The MahiCloud
 - Frontend: static HTML/CSS/JavaScript in `public/`.
 - Authentication and data: Supabase Auth guest sessions and Postgres tables with Row Level Security.
 - AI backend: Supabase Edge Function `mahi-ai-chat`. Provider selection happens on the server; the UI never receives the provider name or API key.
-- Providers supported by the server-side chat router: OpenRouter, Openference, AnonRouter, UnoRouter, AI Horde, and Venice AI. The active allowlist is restricted to free-model routes; provider keys remain in Supabase Edge Function secrets and are never sent to the browser. The old Gemini, Groq, Cloudflare AI, Shannon, direct DeepSeek, NVIDIA, Mistral, OpenAI, and Anthropic chat routes are no longer eligible for automatic fallback.
+- Providers supported by the server-side chat router: UnoRouter, OpenRouter, AnonRouter, Openference, Venice AI, and One AI API Key. Provider keys remain in Supabase Edge Function secrets and are never sent to the browser. Normal chat tries one provider at a time; Think Mode compares one independent answer from each available configured route before producing one response. Provider identities, quota failures, and partial drafts are hidden from the chat UI.
 - Hosting: Node 18+; `npm start` serves the frontend. `render.yaml` configures Render to deploy commits on `main`.
 
 ## Supabase setup
@@ -58,17 +58,17 @@ The database schema is in `supabase/migrations/20261204151258_mahi_ai_core_schem
 2. In **Authentication → Sign In / Providers**, enable **Anonymous Sign-Ins**. Guest chats are tied to the browser session; clearing site data or changing devices loses access to that guest account.
 3. Open **Edge Functions → Secrets** and add provider keys. Keys must be added there, not to GitHub or `public/config.js`.
 
-Use the exact secret names, provider links, free-tier conditions, and Venice safety flag in [FREE_PROVIDER_SETUP.md](FREE_PROVIDER_SETUP.md). Add provider keys under the Supabase project's **Project Settings → Edge Functions → Secrets**. Do not add API keys to the frontend, Render environment, or GitHub source.
+Use the exact six secret names, provider links, billing notes, and routing behaviour in [FREE_PROVIDER_SETUP.md](FREE_PROVIDER_SETUP.md). Add provider keys under the Supabase project's **Project Settings → Edge Functions → Secrets**. Do not add API keys to the frontend, Render environment, or GitHub source.
 
 The chat router uses only free-model identifiers:
-- OpenRouter: `openrouter/free` (custom IDs must end in `:free`).
-- Openference: `DeepSeek-V4.1-Flash-1017-Free`; streaming is mandatory for its free endpoint.
-- AnonRouter: `anonrouter/free`; enable anonymous/free models for the account first.
-- UnoRouter: `agnes-2.0-flash:free`; model overrides must end in `:free`.
-- AI Horde: selects from online chat models in its OpenAI-compatible model list.
-- Venice: `deepseek-v4-1-flash-1017-uncensored`, gated by `VENICE_FREE_ACCESS_ENABLED=true` after verifying free API access in the account.
+- UnoRouter: `agnes-2.0-flash:free`.
+- OpenRouter: `openrouter/free`.
+- AnonRouter: `anonrouter/free`; enable Anonymous/Free Models for the account first.
+- Openference: `DeepSeek-V4.1-Flash-1017-Free` with streaming enabled.
+- Venice: `venice-uncensored`; API inference consumes separately metered credits and is not included in a Venice web plan.
+- One AI API Key: `qwen-qwen3.8-27b:free`.
 
-Puter is a separate browser-side user-authorized integration, not a shared server API-key provider. It is documented separately and is not part of the automatic server fallback. Free tiers can have rate limits, daily caps, shared queues, eligibility requirements, or changing model catalogs; the application never falls back to a paid model automatically.
+Free routes have shared daily limits, eligibility requirements and changing model availability. Venice API calls are metered separately. The application does not change a free model to a paid model as an emergency fallback.
 
 Image generation remains a separate optional feature and may have different pricing. It is disabled by default; enable a paid image route only after reviewing that provider's pricing and account limits.
 
@@ -111,7 +111,7 @@ Temporary chats intentionally do not write Workspace files or task events. Guest
 - Images, PDFs, audio, and video (inline media total up to 12 MB) route to Gemini multimodal input. Any file type can be selected and uploaded, but unsupported binary types may only pass their name/type unless their contents can be extracted.
 - Requests to generate or edit an image are disabled by default to prevent accidental paid API calls. Set `ENABLE_PAID_IMAGE_GENERATION=true` in Supabase Edge Function Secrets only when you accept possible charges. The route tries Gemini, then Grok, then OpenAI for configured keys. Set `OPENAI_IMAGE_MODEL` or `XAI_IMAGE_MODEL` to override the respective model. Generated images are stored privately and shown through expiring signed links.
 - Google's Gemini 3.1 Flash Image API model has no free tier. Image generation still depends on provider account access, model availability, quota, and billing status.
-- API roles: task-specific routing tries configured provider routes until a complete response succeeds. DeepSeek, Anthropic, OpenAI, Shannon, and Cloudflare can serve as configured fallbacks without a second provider-enable flag; their paid usage can incur charges. Non-free OpenRouter model overrides and image generation still require explicit opt-in flags. Image attachments can also be passed to supported vision routes.
+- Chat routing: normal mode tries one configured provider at a time and silently continues when a route fails or explicitly cannot answer. Think Mode obtains independent candidate answers from all configured providers that are currently available, then produces one synthesized response. Failed drafts and provider quota details are never shown to end users. Image generation remains a separate optional feature with its own account pricing and eligibility.
 
 ## Deploy the Edge Function
 
@@ -148,7 +148,7 @@ The router is best-effort: it buffers each provider response and falls back on e
 - CORS does not use a wildcard: it allows this app's HTTPS Render hosts matching `mahi-ai*.onrender.com`, HTTP(S) localhost/127.0.0.1/IPv6-loopback on any port, and the explicit defaults. For a custom frontend domain, set `MAHI_AI_ALLOWED_ORIGINS` to a comma-separated list of exact origins, including scheme and optional port, without paths or trailing slashes. These custom origins extend (rather than replace) the defaults.
 - Rejected origins receive only a safe error response with their origin echoed for CORS visibility; every non-preflight request from a rejected origin still stops with `403 Origin not allowed` before authentication or database work. The frontend distinguishes offline, CORS/origin rejection, and likely function reachability problems.
 - Provider keys remain in Supabase Edge Function secrets and must never be placed in GitHub or browser files.
-- Provider latency and reliability scores guide routing only within a warm Edge Function isolate and reset after a cold start. Configured keys enable provider fallback routes; request-level cooldowns help move away from routes that recently failed.
+- Provider cooldowns skip routes that recently hit a daily limit, rate limit, temporary capacity issue, authentication error, or model outage. Cooldowns are held inside a warm Edge Function isolate and reset after a cold start.
 - This rate limit is per guest-user ID, not a complete anti-abuse system: anonymous sessions can be recreated. Add a trusted gateway/IP-level limit or require verified accounts before treating it as a hard quota.
 - Guest accounts do not carry across browsers or devices unless users later link a sign-in identity.
 

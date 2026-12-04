@@ -135,7 +135,7 @@
         })) : []
       };
     }) : [];
-    const knownProviders = ["gemini","groq","openrouter","cloudflare","shannon","deepseek","nvidia","mistral","venice","anthropic","openai"];
+    const knownProviders = ["unorouter","openrouter","anonrouter","openference","venice","oneaiapikey"];
     const rawProviders = source.providers && typeof source.providers === "object" ? source.providers : {};
     const providers = {};
     knownProviders.forEach((name) => {
@@ -266,7 +266,7 @@
     heading.textContent = "Provider routing and live controls";
     panel.appendChild(heading);
     const description = document.createElement("p");
-    description.textContent = "Provider preferences apply to new requests. Higher weight rotates the most-used providers more often.";
+    description.textContent = "Enabled providers are tried in priority order. If one cannot complete a request, the next enabled provider is tried. These controls are visible only to the owner.";
     panel.appendChild(description);
     const toggles = document.createElement("div");
     toggles.className = "ap-toggles";
@@ -276,7 +276,6 @@
       input.type = "checkbox"; input.checked = !!checked; input.dataset.providerFlag = key;
       label.append(input, document.createTextNode(" " + labelText)); toggles.appendChild(label);
     };
-    addCheck("Load-balance top providers", "loadBalance", adminConfig.loadBalance);
     addCheck("Show live progress timeline", "showSteps", adminConfig.showSteps);
     addCheck("Show provider names in timeline", "showProviderNames", adminConfig.showProviderNames);
     panel.appendChild(toggles);
@@ -315,7 +314,7 @@
       badge.textContent = !runtime.configured ? "No key" : runtime.cooling ? "Cooling" : "Ready";
       const weight = document.createElement("input"); weight.type = "range"; weight.min = "1"; weight.max = "10";
       weight.value = String(pref.weight); weight.dataset.providerPref = name; weight.dataset.providerField = "weight";
-      const weightLabel = document.createElement("label"); weightLabel.append(document.createTextNode("Weight "), weight);
+      const weightLabel = document.createElement("label"); weightLabel.append(document.createTextNode("Priority "), weight);
       const health = document.createElement("small"); health.textContent = runtime.configured ?
         (runtime.successes || 0) + " ok · " + (runtime.failures || 0) + " fail · " + (runtime.avg_ms || 0) + "ms" : "Add secret in Supabase";
       row.append(badge, health, weightLabel); providerList.appendChild(row);
