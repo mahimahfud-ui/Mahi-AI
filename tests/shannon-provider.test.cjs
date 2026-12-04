@@ -8,7 +8,8 @@ const setup = fs.readFileSync(require.resolve("../FREE_PROVIDER_SETUP.md"), "utf
 
 test("removed providers are not in the active chat route", () => {
   const configured = edge.slice(edge.indexOf("function providerIsConfigured"), edge.indexOf("type ProviderHealthSample"));
-  assert.doesNotMatch(configured, /shannon|gemini|groq|cloudflare|deepseek|mistral|anthropic|openai/i);\n  assert.match(configured, /name === "aihorde"/);
+  assert.doesNotMatch(configured, /shannon|gemini|groq|cloudflare|deepseek|mistral|anthropic|openai/i);
+  assert.match(configured, /name === "aihorde"/);
 });
 
 test("the provider setup guide contains all seven selected API secrets", () => {
