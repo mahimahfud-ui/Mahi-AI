@@ -33,7 +33,7 @@ test("the current single-page application script parses as JavaScript", () => {
 });
 
 test("the frontend uses the current public Supabase configuration and authenticated AI endpoint", () => {
-  assert.match(html, /supabaseUrl: "https:\/\/husydmiujigyonlxbuuj\.supabase\.co"/);
+  assert.match(html, /supabaseUrl: "https:\/\/shwqsljicmhflnvjqjah\.supabase\.co"/);
   assert.match(html, /supabasePublishableKey:/);
   assert.match(html, /\/functions\/v1\/mahi-ai-chat/);
   assert.match(html, /Authorization: "Bearer " \+ s\.access_token/);
