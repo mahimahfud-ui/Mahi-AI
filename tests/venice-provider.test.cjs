@@ -13,7 +13,7 @@ test("Venice uses its official OpenAI-compatible endpoint and configured API key
 });
 
 test("Venice participates whenever its secret exists and its metered status is documented", () => {
-  assert.match(edge, /const preferred = \["venice"/);
+  assert.match(edge, /const preferred = \["groq"/);
   assert.match(setup, /Venice is automatically eligible when `VENICE_API_KEY` exists/);
   assert.match(setup, /separately metered/);
 });

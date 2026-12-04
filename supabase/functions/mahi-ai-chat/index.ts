@@ -997,9 +997,9 @@ function providerOrder(
   prompt = "",
   includeCoolingDown = false
 ): string[] {
-  // Prefer Venice's low-refusal model for all prompts when the owner has
-  // explicitly enabled its metered API route; then fail over to the free routes.
-  const preferred = ["venice", "unorouter", "openrouter", "anonrouter", "openference", "oneaiapikey", "gemini", "groq", "deepseek", "mistral", "anthropic", "openai", "nvidia", "cloudflare", "shannon", "aihorde"];
+  // Put low-latency direct APIs first for normal chat. Every configured route
+  // remains in the same fallback chain; Think Mode still evaluates all of them.
+  const preferred = ["groq", "gemini", "deepseek", "openai", "mistral", "anthropic", "nvidia", "cloudflare", "shannon", "openrouter", "unorouter", "anonrouter", "openference", "oneaiapikey", "venice", "aihorde"];
   const configured = preferred.filter((name) => providerIsConfigured(name));
   if (!includeCoolingDown) return configured.filter((name) => !providerIsCoolingDown(name));
   // Exhaust healthy routes first, then give previously cooled-down routes one
@@ -3132,8 +3132,11 @@ async function streamChatResponse(
   }
   const hasInlineAttachments = attachments.some((item) => item.inline && item.base64);
   const hasInlineImages = attachments.some((item) => item.inline && item.base64 && item.mimeType.startsWith("image/"));
-  await loadPersistedProviderCooldowns();
-  const routingConfig = await getCachedMahiAIAdminConfig();
+  // Fetch independent routing state concurrently so DB latency is not additive.
+  const [, routingConfig] = await Promise.all([
+    loadPersistedProviderCooldowns(),
+    getCachedMahiAIAdminConfig()
+  ]);
   const fixedProvider = selectedModel ? PUBLIC_MODEL_PROVIDERS[selectedModel] : "";
   // Include configured routes even when they have a persisted cooldown. Healthy
   // routes run first; cooldown routes are retried last before final failure.
@@ -3233,15 +3236,14 @@ async function streamChatResponse(
           // for the provider to ingest an attachment before generating an answer.
           const taskNeedsLongToolExecution = task === "web_research" || task === "code_execution" || hasInlineAttachments;
           // Explicit task modes use parallel provider attempts above; this bounded sequential path is for Auto mode.
-          const maxAttemptMs = taskNeedsLongToolExecution ? 45000 : 30000;
-          // Give each remaining route a fair share while preserving time for fallback
-          // and finalization. The previous fixed 8.5–11s deadline routinely cut off
-          // healthy providers while they were still streaming their first answer.
+          const maxAttemptMs = taskNeedsLongToolExecution ? 45000 : (index === 0 ? 18000 : 10000);
+          // Give the first fast route enough time to stream a useful answer,
+          // while keeping subsequent fallback attempts short and responsive.
           const finalizationReserveMs = Math.min(8_000, Math.floor(remaining * 0.08));
           const attemptBudgetMs = Math.max(1_000, remaining - finalizationReserveMs);
-          const reserveForFallbacks = Math.min(6000 * Math.max(0, providersLeft - 1), Math.floor(attemptBudgetMs * 0.25));
+          const reserveForFallbacks = Math.min(3500 * Math.max(0, providersLeft - 1), Math.floor(attemptBudgetMs * 0.18));
           const fairShareMs = Math.floor((attemptBudgetMs - reserveForFallbacks) / providersLeft);
-          const providerBudget = Math.max(1000, Math.min(maxAttemptMs, fairShareMs));
+          const providerBudget = Math.max(1_000, Math.min(maxAttemptMs, index === 0 && !taskNeedsLongToolExecution ? 18_000 : fairShareMs));
           const provider = available[index];
           const providerStartedAt = Date.now();
 
@@ -3273,7 +3275,10 @@ async function streamChatResponse(
                   throw new Error("Provider response exceeded the supported response size");
                 }
                 completeText += next.value;
-                // Keep candidate drafts private until the answer is accepted.
+                // Stream normal-chat tokens immediately. If this provider fails,
+                // a reset clears its partial draft before fallback starts.
+                sseEvent(controller, encoder, { type: "delta", text: next.value });
+                liveStreamText += next.value;
               }
             }
             candidate.cleanup();
@@ -3281,7 +3286,13 @@ async function streamChatResponse(
             if (cancelled) return;
             if (!completeText.trim()) throw new Error("Provider returned an empty response");
             const candidateText = completeText.trim();
-            if (isProviderNonAnswer(candidateText)) throw new Error("Provider could not complete the request");
+            if (isProviderNonAnswer(candidateText)) {
+              if (liveStreamText) {
+                sseEvent(controller, encoder, { type: "reset" });
+                liveStreamText = "";
+              }
+              throw new Error("Provider could not complete the request");
+            }
             const generationMs = Date.now() - providerStartedAt;
 
             rememberProviderSuccess(provider);
@@ -3327,6 +3338,10 @@ async function streamChatResponse(
             if (candidate) candidate.cleanup();
             if (activeCandidate === candidate) activeCandidate = null;
             if (cancelled) return;
+            if (liveStreamText) {
+              sseEvent(controller, encoder, { type: "reset" });
+              liveStreamText = "";
+            }
 
             const reason = error instanceof Error ? error.message : String(error);
             recordProviderOutcome(provider, false, Date.now() - providerStartedAt);

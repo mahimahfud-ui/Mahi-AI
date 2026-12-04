@@ -24,5 +24,5 @@ test("provider quota, billing, and availability failures are never disclosed to 
 test("provider no-answer markers cause silent fallback instead of invented claims", () => {
   assert.match(edge, /MAHICLOUD_CANNOT_ANSWER/);
   assert.match(edge, /function isProviderNonAnswer/);
-  assert.match(edge, /if \(isProviderNonAnswer\(candidateText\)\) throw/);
+  assert.match(edge, /if \(isProviderNonAnswer\(candidateText\)\) \{/);
 });

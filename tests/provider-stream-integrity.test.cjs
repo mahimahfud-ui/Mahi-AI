@@ -142,7 +142,7 @@ test("optional Cloudflare Gateway network failures fall back to the direct provi
 test("Auto and Think modes fairly budget every provider attempt and preserve finalization time", () => {
   assert.match(edge, /const finalizationReserveMs = Math\.min\(8_000, Math\.floor\(remaining \* 0\.08\)\)/);
   assert.match(edge, /const attemptBudgetMs = Math\.max\(1_000, remaining - finalizationReserveMs\)/);
-  assert.match(edge, /const reserveForFallbacks = Math\.min\(6000 \* Math\.max\(0, providersLeft - 1\), Math\.floor\(attemptBudgetMs \* 0\.25\)\)/);
+  assert.match(edge, /const reserveForFallbacks = Math\.min\(3500 \* Math\.max\(0, providersLeft - 1\), Math\.floor\(attemptBudgetMs \* 0\.18\)\)/);
   assert.match(edge, /const fairShareMs = Math\.floor\(\(attemptBudgetMs - reserveForFallbacks\) \/ providersLeft\)/);
   assert.match(edge, /const synthesisReserveMs = Math\.min\(45_000, Math\.max\(18_000, Math\.floor\(totalBudgetMs \* 0\.25\)\)\)/);
   assert.match(edge, /const candidateReserve = Math\.min\(synthesisReserveMs, Math\.floor\(remaining \* 0\.25\)\)/);
