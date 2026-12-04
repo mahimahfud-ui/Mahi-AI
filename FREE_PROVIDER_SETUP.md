@@ -1,63 +1,67 @@
 # MahiCloud API provider setup
 
-MahiCloud accepts exactly these six server-side chat providers for now. Other providers are not enabled; add them only when the owner requests them.
+MahiCloud currently uses exactly these six server-side chat routes. Add API keys only in Supabase Edge Function Secrets. Provider keys never enter the browser or Render frontend.
 
 ## Add the six API keys
 
-Open the new Supabase project’s Edge Function secrets page:
+Open the target Supabase project's Edge Function secrets page:
 
 https://supabase.com/dashboard/project/shwqsljicmhflnvjqjah/settings/functions
 
 Add each key using the exact secret name below.
 
-| Order | Provider | Supabase secret | Default route |
+| Priority | Provider | Supabase secret | Default model route |
 |---:|---|---|---|
-| 1 | UnoRouter | `UNOROUTER_API_KEY` | `agnes-2.0-flash:free` |
+| 1 | UnoRouter | `UNOROUTER_API_KEY` | `glm-5.3:free` |
 | 2 | OpenRouter | `OPENROUTER_API_KEY` | `openrouter/free` |
 | 3 | AnonRouter | `ANONROUTER_API_KEY` | `anonrouter/free` |
 | 4 | Openference | `OPENFERENCE_API_KEY` | `DeepSeek-V4.1-Flash-1017-Free` |
-| 5 | Venice AI | `VENICE_API_KEY` | `venice-uncensored` |
+| 5 | Venice AI | `VENICE_API_KEY` | `deepseek-v4-1-flash-1017-uncensored` (disabled unless explicitly enabled) |
 | 6 | One AI API Key | `ONEAIAPIKEY_API_KEY` | `qwen-qwen3.8-27b:free` |
 
-Provider key pages:
+**Keep these keys private.** Do not paste them into this chat, GitHub, Render environment variables, `public/config.js`, HTML, or browser JavaScript. Supabase injects its own `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and service-role credentials into the Edge Function runtime; do not copy those into provider secrets.
 
-- UnoRouter: https://unorouter.com/en/token
-- OpenRouter: https://openrouter.ai/workspaces/default/keys
-- AnonRouter: https://anonrouter.ai/home/api-keys
-- Openference: https://openference.com/user/tokens
-- Venice AI: https://venice.ai/settings/api?create_key=true
-- One AI API Key: https://oneaiapikey.com/console/keys
+## The six key pages
 
-Do not paste provider keys into this chat, GitHub, Render environment variables, `public/config.js`, HTML, or browser JavaScript. Only the Edge Function needs the keys. Supabase injects its own `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and service-role credentials into the function runtime; do not copy those into provider secrets.
+1. [UnoRouter Tokens](https://unorouter.com/en/token) — copy the inference API key, not the separate account-access token. The account-access token is intended for account management and cannot submit chat-completion requests.
+2. [OpenRouter API keys](https://openrouter.ai/workspaces/default/keys) — the app uses the free model router. Only free model IDs are accepted.
+3. [AnonRouter API keys](https://anonrouter.ai/home/api-keys) — sign in and enable Anonymous / Free Models in the account's Privacy settings before using the free lane.
+4. [Openference tokens](https://openference.com/user/tokens) — the free model requires streaming. The current free promotion for `DeepSeek-V4.1-Flash-1017-Free` is listed through **December 31, 2026 UTC**; availability after that date is not guaranteed.
+5. [Venice API key](https://venice.ai/settings/api?create_key=true) — Venice API usage is metered separately from the Venice web/mobile plan. A Pro/Max app plan does not include API usage. Adding `VENICE_API_KEY` alone does not activate the route. The owner must separately add `VENICE_API_ENABLED=true` in Supabase only after confirming the model's current API price and free/paid allowance for this account. It remains disabled by default to avoid accidental API charges.
+6. [One AI API Key](https://oneaiapikey.com/console/keys) — the router uses the exact model ID `qwen-qwen3.8-27b:free`. The free allowance is account-wide and shared across free model IDs; its documented limits include a daily request allowance and one concurrent free-lane request. A busy/free-lane or daily-limit response makes the route cool down before the next attempt.
 
-## Provider-specific notes
+## Provider-specific free-tier and privacy notes
 
-- **UnoRouter:** uses the OpenAI-compatible chat-completions endpoint `https://api.unorouter.com/v1/chat/completions`. The default model is the documented `agnes-2.0-flash:free`; optional overrides must end in `:free`.
-- **OpenRouter:** uses `openrouter/free`. Its current Free plan lists 50 requests/day and 20 requests/minute for free models. Failed attempts may also count toward the daily limit.
-- **AnonRouter:** uses `anonrouter/free`. Sign in to the dashboard and explicitly enable Anonymous/Free Models for this account first. Its free route is shared capacity and can return a temporary limit or daily-cap response.
-- **Openference:** free models require streaming. The current default `DeepSeek-V4.1-Flash-1017-Free` is advertised as free through December 31, 2026; model availability and future promotions can change.
-- **Venice AI:** the API is metered separately from the Venice web/mobile app. A Venice Pro/Max web plan does not include API usage; each API call consumes API credits at the model's rate. The provider is included because you requested it, but it must not be treated as free. Check the model pricing and available API balance before relying on it.
-- **One AI API Key:** uses `https://api.oneaiapikey.com/v1/chat/completions` with the exact free model id `qwen-qwen3.8-27b:free`. Its current Free Models page lists a shared allowance of 100 requests and 5,000,000 tokens per day, refilling at 00:00 UTC (06:00 Bangladesh time). All free model IDs share that account allowance. The code keeps the default on a `:free` model and skips the provider after a daily-limit response until the reset window.
+- **UnoRouter:** the completion endpoint is `https://api.unorouter.com/v1/chat/completions`. The default free model is `glm-5.3:free`. Free capacity is shared and may be limited per model; some routes require first-time provider consent. The inference key is the API key from the Tokens page, not the separate account-management token.
+- **OpenRouter:** the completion endpoint is `https://openrouter.ai/api/v1/chat/completions`; default route `openrouter/free`. Free variants commonly have account-level request caps (currently documented as 20 requests/minute and 50/day, subject to account eligibility and provider changes). A quota response triggers a cooldown; the app does not switch to paid models.
+- **AnonRouter:** the completion endpoint is `https://api.anonrouter.ai/v1/chat/completions`; default route `anonrouter/free`. Enable Anonymous/Free Models for the account first. The free route is shared capacity and may return daily-cap or temporary-capacity errors. **Privacy:** AnonRouter's free Anonymous route sends prompt content to upstream model providers, which may retain or use it. Do not send passwords, private keys, confidential work, or sensitive personal information through that route.
+- **Openference:** the completion endpoint is `https://api.openference.com/v1/chat/completions`; the default free route needs `stream: true`. Its current free promotion is time-limited and may change.
+- **Venice AI:** the completion endpoint is `https://api.venice.ai/api/v1/chat/completions`. API calls consume separately metered API credits at the selected model's rate. The route is opt-in via `VENICE_API_ENABLED=true`; leave that flag unset for now unless the account's pricing is confirmed.
+- **One AI API Key:** the completion endpoint is `https://api.oneaiapikey.com/v1/chat/completions`; the default model is `qwen-qwen3.8-27b:free`. All free models share the same account quota, and only one free request can run concurrently. The router respects daily-limit and concurrency responses and moves to another configured route.
 
 ## How requests are routed
 
-- Normal chat: one provider receives the request at a time. If it errors, times out, returns an empty response, or explicitly cannot answer, MahiCloud tries the next available provider in the priority order above.
-- Think Mode: every configured and currently available provider is asked independently, one after another. MahiCloud compares their candidate answers and produces one final response. A provider that is currently cooling down is skipped until its quota or temporary limit resets.
-- Provider names, model names, quotas, and failed attempts are kept out of the user's chat. No partial provider draft is shown. If all available routes fail, the user sees only a generic “Try again” message.
-- The system never changes a free model ID into a paid model as an emergency fallback. Venice is the exception to the free-only routes: because its API is credit-metered, only add a key after checking the model's price and your balance.
+- **Normal mode:** one provider receives a request at a time. If it times out, errors, returns an empty/incomplete response, or explicitly cannot answer, that draft is discarded and the next eligible provider is tried.
+- **Think mode:** every configured provider that is not in cooldown is asked independently, one after another. MahiCloud collects the candidate answers, compares them critically, and uses an eligible candidate provider to produce one final synthesized answer. If synthesis fails, it tries another candidate provider for synthesis. Think mode does not stop after the first candidate answer.
+- **Private status:** provider names, model names, quotas, limits, and backend errors are not shown in the chat UI. Partial or rejected drafts are not shown. If no route can finish the task, the user sees only **Try again.**
+- **Free-only fallback:** OpenRouter, UnoRouter, AnonRouter, Openference, and OneAI use the specific free model routes above. No paid model is used as an emergency fallback. Venice is the separately metered exception and remains disabled unless explicitly enabled by the owner.
 
 ## Optional secrets for separate features
 
 | Feature | Secret | When needed |
 |---|---|---|
-| Live Voice | `GEMINI_API_KEY` | Only if you want to enable the existing Gemini Live voice-token feature |
-| Owner-only admin controls | `MAHI_AI_ADMIN_PIN` | Only if admin PIN login is used |
+| Live Voice | `GEMINI_API_KEY` | Only for the existing Gemini Live voice-token feature |
+| Owner-only admin controls | `MAHI_AI_ADMIN_PIN` | Only if owner admin PIN login is used |
 | Owner-only admin controls | `MAHI_AI_ADMIN_SESSION_SECRET` | Use a long, random secret when admin PIN login is used |
+
+## Cooldown persistence
+
+Quota/rate-limit cooldowns are persisted in the service-role-only Supabase table `public.mahi_ai_provider_cooldowns`. This prevents a newly started Edge Function instance from immediately retrying a route that recently reached a daily limit. Expired cooldowns are cleared automatically when routing checks the table.
 
 ## GitHub Actions deployment
 
-Future automatic Edge Function deployments also require the GitHub Actions secret `SUPABASE_ACCESS_TOKEN`:
+Future automatic Edge Function deployments also require the repository Actions secret `SUPABASE_ACCESS_TOKEN`:
 
 https://github.com/mahimahfud-ui/Mahi-AI/settings/secrets/actions
 
-Create a Supabase Personal Access Token from https://supabase.com/dashboard/account/tokens and ensure it has the permissions required to read and deploy Edge Functions in project `shwqsljicmhflnvjqjah`. The current repository token previously returned HTTP 403 for function deployment. The chat and voice functions have already been deployed directly to the new Supabase project; this token is needed for later automatic GitHub deployments.
+Create a Supabase Personal Access Token from https://supabase.com/dashboard/account/tokens with the permissions needed to read and deploy Edge Functions in project `shwqsljicmhflnvjqjah`. The previous repository token returned HTTP 403. The chat and voice functions were previously deployed directly to the new Supabase project; the PAT is needed for future automatic GitHub deployments.
