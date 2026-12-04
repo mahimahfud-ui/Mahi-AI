@@ -2235,10 +2235,16 @@ async function* readAnthropicEventStream(response: Response): AsyncGenerator<str
 }
 
 async function startProviderStream(name: string, messages: ChatMessage[], task: string, attachments: PreparedAttachment[] = [], timeoutMs = 25000, adminInstructionContext = "", systemOverride = ""): Promise<ProviderStream> {
-  const controller = new AbortController();
   const startedAt = Date.now();
-  const totalTimer = setTimeout(() => controller.abort(), timeoutMs);
-  const cleanup = () => { clearTimeout(totalTimer); controller.abort(); };
+  const activeControllers = new Set<AbortController>();
+  const totalTimer = setTimeout(() => {
+    for (const requestController of activeControllers) requestController.abort();
+  }, timeoutMs);
+  const cleanup = () => {
+    clearTimeout(totalTimer);
+    for (const requestController of activeControllers) requestController.abort();
+    activeControllers.clear();
+  };
   let headers: Record<string, string> = { "Content-Type": "application/json" };
   let url = "";
 
@@ -2266,7 +2272,6 @@ async function startProviderStream(name: string, messages: ChatMessage[], task: 
     "Content-Type": "application/json", "Authorization": "Bearer " + key, "X-Title": "MahiCloud"
   };
   if (name === "openrouter") headers["HTTP-Referer"] = "https://github.com/mahimahfud-ui/Mahi-AI";
-  // Free routers vary in maximum output. Keep each request inside a conservative cap.
   const maxTokens = name === "anonrouter" ? 1024 : name === "oneaiapikey" ? 2048 : name === "openrouter" ? 2048 : 4096;
   const streamMessages = chatMessages.map((message: any) => ({ ...message }));
   if (["openrouter", "openference", "anonrouter", "unorouter", "venice"].includes(name) &&
@@ -2282,44 +2287,63 @@ async function startProviderStream(name: string, messages: ChatMessage[], task: 
   }
   url = selected.url;
   const modelCandidates = name === "unorouter" ? unoRouterModelCandidates() : [selected.model];
-  let headerTimer: ReturnType<typeof setTimeout> | undefined;
+  const request = async (targetUrl: string, model: string): Promise<{ response: Response; controller: AbortController }> => {
+    const remaining = timeoutMs - (Date.now() - startedAt);
+    if (remaining <= 0) throw new Error("Provider request deadline exceeded");
+    const requestController = new AbortController();
+    activeControllers.add(requestController);
+    let headerTimedOut = false;
+    const headerTimer = setTimeout(() => {
+      headerTimedOut = true;
+      requestController.abort();
+    }, Math.min(10_000, remaining));
+    try {
+      const response = await fetch(targetUrl, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ model, messages: streamMessages, temperature: 0.3, max_tokens: maxTokens, stream: true }),
+        signal: requestController.signal
+      });
+      return { response, controller: requestController };
+    } catch (error) {
+      activeControllers.delete(requestController);
+      if (headerTimedOut) throw new Error("Provider connection timeout");
+      throw error;
+    } finally {
+      clearTimeout(headerTimer);
+    }
+  };
+
   try {
     const directUrl = url;
     const routedUrl = await cloudflareGatewayUrl(name, directUrl);
-    const request = async (targetUrl: string, model: string): Promise<Response> => {
-      const remaining = Math.max(1000, timeoutMs - (Date.now() - startedAt));
-      return await Promise.race([
-        fetch(targetUrl, {
-          method: "POST",
-          headers,
-          body: JSON.stringify({ model, messages: streamMessages, temperature: 0.3, max_tokens: maxTokens, stream: true }),
-          signal: controller.signal
-        }),
-        new Promise<Response>((_, reject) => {
-          headerTimer = setTimeout(() => {
-            controller.abort();
-            reject(new Error("Provider connection timeout"));
-          }, Math.min(5000, remaining));
-        })
-      ]);
-    };
     let lastReason = "Provider did not return a response";
     for (let index = 0; index < modelCandidates.length; index++) {
       const currentModel = modelCandidates[index];
-      let response = await request(routedUrl, currentModel);
-      if (headerTimer) { clearTimeout(headerTimer); headerTimer = undefined; }
-      if (!response.ok && routedUrl !== directUrl) {
-        await readProviderError(response);
-        // Cloudflare is optional; use the direct provider endpoint before trying another model.
-        response = await request(directUrl, currentModel);
-        if (headerTimer) { clearTimeout(headerTimer); headerTimer = undefined; }
+      let attempt: { response: Response; controller: AbortController };
+      try {
+        attempt = await request(routedUrl, currentModel);
+      } catch (gatewayError) {
+        if (routedUrl === directUrl) throw gatewayError;
+        logStructured("warn", "cloudflare_gateway_connection_fallback", {
+          provider: name,
+          reason_class: gatewayError instanceof Error && /timeout/i.test(gatewayError.message) ? "gateway_timeout" : "gateway_network_error"
+        });
+        attempt = await request(directUrl, currentModel);
       }
-      if (response.ok) {
-        const iterator = readOpenAIEventStream(response);
+      if (!attempt.response.ok && routedUrl !== directUrl) {
+        await readProviderError(attempt.response);
+        activeControllers.delete(attempt.controller);
+        // The Cloudflare route is optional: retry direct on HTTP errors too.
+        attempt = await request(directUrl, currentModel);
+      }
+      if (attempt.response.ok) {
+        const iterator = readOpenAIEventStream(attempt.response);
         return { provider: name, iterator, cleanup };
       }
-      lastReason = await readProviderError(response);
-      const status = response.status;
+      lastReason = await readProviderError(attempt.response);
+      activeControllers.delete(attempt.controller);
+      const status = attempt.response.status;
       const retryableUnoModelError = name === "unorouter" &&
         (status === 404 || status === 429 || status === 500 || status === 502 || status === 503 || status === 504);
       if (retryableUnoModelError && index + 1 < modelCandidates.length) {
@@ -2331,18 +2355,14 @@ async function startProviderStream(name: string, messages: ChatMessage[], task: 
         });
         continue;
       }
-      cleanup();
       throw new Error(lastReason);
     }
-    cleanup();
     throw new Error(lastReason);
   } catch (error) {
-    if (headerTimer) clearTimeout(headerTimer);
     cleanup();
     throw error;
   }
 }
-
 function sseEvent(controller: ReadableStreamDefaultController<Uint8Array>, encoder: TextEncoder, value: Record<string, unknown>) {
   // A client may close the connection while a provider is still finishing.
   // Never turn a disconnected reader into an unhandled enqueue exception.
