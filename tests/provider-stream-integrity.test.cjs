@@ -13,7 +13,8 @@ const streamEnd = edge.indexOf("\nasync function* readGeminiEventStream", stream
 assert.ok(streamStart >= 0 && streamEnd > streamStart, "OpenAI SSE reader must exist");
 const streamSource = edge.slice(streamStart, streamEnd)
   .replace(": AsyncGenerator<string, void, unknown>", "")
-  .replace("response: Response", "response");
+  .replace("response: Response", "response")
+  .replace("(raw: string): string", "(raw)");
 const readOpenAIEventStream = vm.runInNewContext("(" + streamSource + ")", {
   TextDecoder,
   Response
