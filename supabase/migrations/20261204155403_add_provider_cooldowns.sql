@@ -1,7 +1,11 @@
--- Durable provider cooldown state. No client role may read or mutate this table.
+-- Durable cooldown state for every registered provider. Client roles cannot read or mutate it.
 create table if not exists public.mahi_ai_provider_cooldowns (
   provider text primary key
-    check (provider in ('unorouter', 'openrouter', 'anonrouter', 'openference', 'venice', 'oneaiapikey')),
+    check (provider in (
+      'unorouter', 'openrouter', 'anonrouter', 'openference', 'venice', 'oneaiapikey',
+      'gemini', 'groq', 'nvidia', 'openai', 'mistral', 'shannon', 'deepseek',
+      'anthropic', 'cloudflare', 'aihorde'
+    )),
   cooldown_until timestamptz not null,
   cooldown_reason text not null default 'temporary'
     check (cooldown_reason in ('daily_limit', 'rate_limit', 'authentication', 'temporary')),
