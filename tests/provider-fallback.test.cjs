@@ -37,7 +37,7 @@ test("each provider uses its intended server key and OpenAI-compatible endpoint"
 test("model overrides cannot switch the shared free routers to paid models", () => {
   assert.match(edge, /configured === "openrouter\/free" \|\| configured\.endsWith\(":free"\) \? configured : "openrouter\/free"/);
   assert.match(edge, /configured === "anonrouter\/free" \|\| configured\.endsWith\(":free"\) \? configured : "anonrouter\/free"/);
-  assert.match(edge, /configured\.endsWith\(":free"\) \? configured : "agnes-2\.0-flash:free"/);
+  assert.match(edge, /configured\.endsWith\(":free"\) \? configured : "glm-5\.3:free"/);
   assert.match(edge, /const allowed = \["DeepSeek-V4\.1-Flash-1017-Free"\]/);
 });
 
