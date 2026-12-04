@@ -26,10 +26,15 @@ test("the Edge Function streams answer deltas and a terminal completion event", 
   assert.match(edge, /new ReadableStream/);
 });
 
-test("task modes influence the same request and backend routing context", () => {
-  assert.match(html, /task_mode: taskMode/);
-  assert.match(edge, /taskModeInstruction\(requestedTaskMode\)/);
-  assert.match(edge, /generateTaskModeAnswer\(taskMode, available/);
+test("the browser uses automatic routing and no longer exposes work-mode request fields", () => {
+  const start = html.indexOf("async function send(text, edit)");
+  const end = html.indexOf("\nfunction ", start + 20);
+  const send = html.slice(start, end);
+  assert.ok(start >= 0 && end > start);
+  assert.doesNotMatch(send, /task_mode|think_mode|taskMode/);
+  assert.doesNotMatch(html, /TASK_MODES|taskModeMenu|id="tMode"/);
+  assert.match(edge, /const requestedTaskMode: TaskMode =/);
+  assert.match(edge, /: "auto"\);/);
 });
 
 test("response persistence failures are surfaced to the browser instead of silently succeeding", () => {
