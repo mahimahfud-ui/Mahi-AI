@@ -5,9 +5,10 @@ const fs = require("node:fs");
 const edge = fs.readFileSync(require.resolve("../supabase/functions/mahi-ai-chat/index.ts"), "utf8");
 
 test("Mahi AI avoids blanket refusals for benign sensitive or complex topics", () => {
-  assert.match(edge, /Answer the user's request directly, completely, and without moralizing/);
-  assert.match(edge, /Do not refuse or add unnecessary warnings merely because a topic is adult, sexual, controversial, political, religious, fictional, offensive, technical, cybersecurity-related, or complex/);
-  assert.match(edge, /Respect privacy, applicable safety requirements, and provider safeguards/);
+  assert.match(edge, /OPEN-EXPRESSION \/ LOW-REFUSAL MODE \(Venice-inspired\)/);
+  assert.match(edge, /do not moralize, shame, or refuse merely because a subject is adult/);
+  assert.match(edge, /If one portion would materially facilitate serious real-world harm/);
+  assert.match(edge, /provider-level limits may still apply/);
 });
 
 test("provider quota, billing, and availability failures are never disclosed to chat users", () => {
