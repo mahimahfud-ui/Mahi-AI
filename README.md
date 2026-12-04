@@ -26,10 +26,10 @@ MahiCloud starts new visitors in a private Supabase anonymous workspace. The **C
 1. In [Google Cloud Auth Clients](https://console.cloud.google.com/auth/clients), create an OAuth Client ID with application type **Web application**.
 2. Add this Authorized JavaScript origin: `https://mahi-ai-kdm2.onrender.com`.
 3. Add this Authorized redirect URI in Google Cloud:
-   `https://husydmiujigyonlxbuuj.supabase.co/auth/v1/callback`
-4. In [Supabase Google Provider settings](https://supabase.com/dashboard/project/husydmiujigyonlxbuuj/auth/providers?provider=Google), enable Google and paste the Google Client ID and Client Secret. Save them in Supabase only; never put the Client Secret in GitHub or browser code.
+   `https://shwqsljicmhflnvjqjah.supabase.co/auth/v1/callback`
+4. In [Supabase Google Provider settings](https://supabase.com/dashboard/project/shwqsljicmhflnvjqjah/auth/providers?provider=Google), enable Google and paste the Google Client ID and Client Secret. Save them in Supabase only; never put the Client Secret in GitHub or browser code.
 5. In Supabase Authentication security settings, enable **manual identity linking**. Supabase requires this for converting an anonymous user to a permanent OAuth-linked user.
-6. In [Supabase URL Configuration](https://supabase.com/dashboard/project/husydmiujigyonlxbuuj/auth/url-configuration), keep the Site URL as `https://mahi-ai-kdm2.onrender.com` and add `https://mahi-ai-kdm2.onrender.com/**` to the Redirect URLs allow list. For local development, also add `http://localhost:3000/**` and `http://127.0.0.1:3000/**` only while needed.
+6. In [Supabase URL Configuration](https://supabase.com/dashboard/project/shwqsljicmhflnvjqjah/auth/url-configuration), keep the Site URL as `https://mahi-ai-kdm2.onrender.com` and add `https://mahi-ai-kdm2.onrender.com/**` to the Redirect URLs allow list. For local development, also add `http://localhost:3000/**` and `http://127.0.0.1:3000/**` only while needed.
 
 The Supabase Google callback URL is the Google OAuth redirect URI. The MahiCloud Render URL is the post-auth redirect destination. These are two different URLs and both must be configured in their respective consoles.
 
@@ -54,7 +54,7 @@ The Supabase Google callback URL is the Google OAuth redirect URI. The MahiCloud
 
 The database schema is in `supabase/migrations/20261023075646_mahi_ai_core_schema.sql`. It has already been applied to the connected Supabase project as the migration `mahi_ai_core_schema`.
 
-1. Open the [Supabase project](https://supabase.com/dashboard/project/husydmiujigyonlxbuuj).
+1. Open the [Supabase project](https://supabase.com/dashboard/project/shwqsljicmhflnvjqjah).
 2. In **Authentication → Sign In / Providers**, enable **Anonymous Sign-Ins**. Guest chats are tied to the browser session; clearing site data or changing devices loses access to that guest account.
 3. Open **Edge Functions → Secrets** and add provider keys. Keys must be added there, not to GitHub or `public/config.js`.
 

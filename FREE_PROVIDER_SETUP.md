@@ -6,7 +6,7 @@ MahiCloud's server-side provider fallback is restricted to the providers below. 
 
 Open the Supabase project that hosts the `mahi-ai-chat` Edge Function, then go to **Project Settings → Edge Functions → Secrets**:
 
-https://supabase.com/dashboard/project/husydmiujigyonlxbuuj/settings/functions
+https://supabase.com/dashboard/project/shwqsljicmhflnvjqjah/settings/functions
 
 Add these secret names exactly as written. Keep keys in Supabase secrets only; do not put them in `public/config.js`, HTML, JavaScript, Render environment variables, or GitHub source.
 
@@ -19,11 +19,11 @@ Add these secret names exactly as written. Keep keys in Supabase secrets only; d
 | AI Horde | `AI_HORDE_API_KEY` | Automatically selects a currently listed online chat model from the Horde API |
 | Venice AI | `VENICE_API_KEY` | `deepseek-v4-1-flash-1017-uncensored`; also requires `VENICE_FREE_ACCESS_ENABLED=true` |
 
-Venice stays disabled unless the owner adds `VENICE_FREE_ACCESS_ENABLED=true`. Venice currently advertises a no-card free tier, but API eligibility/billing may depend on the account. Enable it only after the Venice dashboard confirms this exact model is free for that account. The flag prevents it from being silently tried before that check.
+Live Voice is a separate optional feature: add `GEMINI_API_KEY` only if you want the existing Gemini Live voice-token endpoint enabled. It is not part of the text-chat provider fallback.\n\nVenice stays disabled unless the owner adds `VENICE_FREE_ACCESS_ENABLED=true`. Venice currently advertises a no-card free tier, but API eligibility/billing may depend on the account. Enable it only after the Venice dashboard confirms this exact model is free for that account. The flag prevents it from being silently tried before that check.
 
 Free access can still have daily quotas, request caps, shared queues, model changes, or temporary unavailability. A failed provider is skipped and the next configured provider is tried, but every fallback stays inside this free-only provider/model allowlist. No paid model is used as an emergency fallback.
 
-## Provider key pages
+## Optional non-chat secrets\n\n| Feature | Secret | When needed |\n|---|---|---|\n| Live Voice | `GEMINI_API_KEY` | Only for the existing Gemini Live voice feature |\n| Owner controls | `MAHI_AI_ADMIN_PIN`, `MAHI_AI_ADMIN_SESSION_SECRET` | Only if the owner-only admin controls are used; use a strong random session secret |\n\n`SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, and the newer Supabase key variables are injected by Supabase into Edge Functions; do not add them manually.\n\n## Provider key pages
 
 - Venice AI: https://venice.ai/settings/api?create_key=true
 - Openference: https://openference.com/dashboard
@@ -40,4 +40,4 @@ Puter docs: https://docs.puter.com/AI/
 
 ## After adding keys
 
-Deploy the `mahi-ai-chat` Supabase Edge Function after the branch changes are merged. No provider API keys are required in the frontend. A provider is eligible for automatic routing only after its matching secret exists (and Venice's opt-in flag is true).
+Deploy both `mahi-ai-chat` and `mahi-ai-live-token` Supabase Edge Functions after the branch changes are merged. No provider API keys are required in the frontend. A provider is eligible for automatic routing only after its matching secret exists (and Venice's opt-in flag is true).
