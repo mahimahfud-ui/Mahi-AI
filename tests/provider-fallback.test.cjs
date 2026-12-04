@@ -42,7 +42,7 @@ test("every requested provider uses its private API key and correct OpenAI-compa
   ]) assert.ok(setup.includes(page), "missing provider key page " + page);
 });
 
-test("AI Horde uses live chat-worker discovery and a capped anonymous/free fallback", () => {
+test("AI Horde uses live chat-worker discovery and does not impose a false kudos cap on anonymous/free fallback", () => {
   assert.match(edge, /function providerSecretConfigured/);
   assert.match(edge, /name === "aihorde"\) return configuredSecret\(\["AI_HORDE_API_KEY"\]\)/);
   assert.match(edge, /https:\/\/oai\.aihorde\.net\/v1\/models/);
@@ -51,7 +51,7 @@ test("AI Horde uses live chat-worker discovery and a capped anonymous/free fallb
   assert.match(edge, /models: modelCandidates/);
   assert.match(edge, /max_tokens: maxTokens/);
   assert.match(edge, /name === "aihorde" \? 512/);
-  assert.match(edge, /horde: \{ max_kudos: 1, context_fit: "truncate_oldest" \}/);
+  assert.match(edge, /horde: \{ context_fit: "truncate_oldest" \}/);\n  assert.doesNotMatch(edge, /horde: \{[^}]*max_kudos:/);
   assert.match(edge, /api_key_present: providerSecretConfigured\(name\)/);
   assert.match(setup, /AI_HORDE_API_KEY/);
   assert.match(setup, /anonymous key/);
