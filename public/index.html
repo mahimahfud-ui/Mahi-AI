@@ -1298,27 +1298,35 @@ body > .composer-tool-actions.is-portal-open > button:hover .composer-tool-icon 
   }
 }
 
-/* Composer input: no separate field tint, outline, border or focus ring. */
+/* Composer writing surface: never draw a focus border or ring. */
+#composer .box,
+#composer .box:hover,
+#composer .box:focus,
+#composer .box:focus-within,
+#composer .box:active {
+  border: 0 !important;
+  outline: 0 !important;
+  box-shadow: none !important;
+}
+#composer .box:focus-within::before,
+#composer .box::before,
+#composer .box::after { opacity: 0 !important; box-shadow: none !important; }
 #composer #in,
 #composer #in:hover,
 #composer #in:focus,
 #composer #in:focus-visible,
-#composer #in:active {
+#composer #in:active,
+#composer #in:autofill,
+#composer #in:-webkit-autofill {
   background: transparent !important;
   border: 0 !important;
-  outline: none !important;
+  outline: 0 !important;
   box-shadow: none !important;
-  border-radius: 0 !important;
-  -webkit-appearance: none;
-  appearance: none;
+  -webkit-appearance: none !important;
+  appearance: none !important;
+  -webkit-tap-highlight-color: transparent !important;
 }
-#composer .box:focus-within {
-  border-color: var(--bd) !important;
-  background: var(--s1) !important;
-  box-shadow: none !important;
-}
-#composer .box:focus-within::before { opacity: 0 !important; }
-#composer #in:focus-visible { outline: none !important; }
+#composer #in::selection { background: transparent !important; color: inherit !important; }
 </style>
 <link rel="stylesheet" href="/workspace.css?v=20261120">
 </head>
