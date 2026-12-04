@@ -110,12 +110,12 @@ test("normal routing exhausts every configured provider, including cooldown rout
   assert.match(routing, /providerOrder\(task, hasInlineAttachments, hasInlineImages, displayUserText, true\)/);
   assert.match(routing, /cooling_down_provider_count/);
 
-  const main = edge.slice(edge.indexOf("async function streamChatResponse"), edge.indexOf("\\nDeno.serve"));
+  const main = edge.slice(edge.indexOf("async function streamChatResponse"), edge.indexOf("\nDeno.serve"));
   const attemptLoop = main.indexOf("for (let index = 0; index < available.length; index++)");
-  const exhausted = main.indexOf('type: "error",\\n            message: allProvidersFailedMessage');
+  const exhausted = main.indexOf("message: allProvidersFailedMessage");
   assert.ok(attemptLoop >= 0 && exhausted > attemptLoop, "final Try again is emitted after the provider loop");
   assert.match(main, /configured_provider_count: available\.length/);
-  assert.doesNotMatch(main, /if \(remaining < 7000\)[\\s\\S]{0,160}break/);
+  assert.equal(main.includes("if (remaining < 7000)"), false, "no time guard may skip the next provider");
 });
 
 test("Think Mode attempts every available route for candidates and synthesis before final failure", () => {
