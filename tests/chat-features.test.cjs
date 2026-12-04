@@ -40,3 +40,18 @@ test("provider routing and credentials remain server-side", () => {
   assert.match(edge, /KNOWN_PROVIDERS/);
   assert.doesNotMatch(html, /GEMINI_API_KEY|OPENROUTER_API_KEY|GROQ_API_KEY|service_role/i);
 });
+
+
+
+test("the plus menu exposes all five actions in a body-level responsive popover", () => {
+  for (const id of ["toolCamera", "toolMedia", "attach", "toolConnectors", "toolSkills"]) {
+    assert.ok(html.includes('id="' + id + '"'), "missing composer tool: " + id);
+  }
+  assert.ok(html.includes("document.body.appendChild(composerToolActions)"));
+  assert.ok(html.includes('composerToolActions.classList.add("is-portal-open")'));
+  assert.ok(html.includes("function positionComposerToolActions()"));
+  assert.ok(html.includes("window.visualViewport"));
+  assert.ok(html.includes('composerToolActions.style.overflowY = fullHeight > availableHeight ? "auto" : "visible"'));
+  assert.ok(html.includes("!composerToolActions.contains(event.target)"));
+  assert.ok(html.includes("body > .composer-tool-actions.is-portal-open"));
+});

@@ -1170,6 +1170,37 @@ body{min-width:0}
   #composer .composer-tool-actions{width:min(258px,calc(100vw - 22px));bottom:calc(100% + 10px)}
 }
 
+/* The composer menu is portalled to body while open. This top-level layer
+   bypasses overflow clipping and always shows the complete action list. */
+body > .composer-tool-actions.is-portal-open {
+  box-sizing: border-box !important;
+  z-index: 2147483000 !important;
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+  max-width: calc(100vw - 20px) !important;
+  min-width: 0 !important;
+  padding: 7px !important;
+  overflow-x: hidden !important;
+  overscroll-behavior: contain;
+  border: 1px solid var(--bd) !important;
+  opacity: 1 !important;
+  visibility: visible !important;
+  pointer-events: auto !important;
+  transform: none !important;
+  transform-origin: bottom left;
+}
+body > .composer-tool-actions.is-portal-open > button {
+  flex: 0 0 43px !important;
+  opacity: 1 !important;
+  transform: none !important;
+  transition-delay: 0ms !important;
+}
+@media (max-width: 420px) {
+  body > .composer-tool-actions.is-portal-open > button {
+    flex-basis: 42px !important;
+  }
+}
 </style>
 <link rel="stylesheet" href="/workspace.css?v=20261120">
 </head>
@@ -2891,6 +2922,53 @@ $("#composer").addEventListener("submit", e => { e.preventDefault(); send($("#in
 const composerToolMenu = $("#composerToolMenu");
 const toolMenuToggle = $("#toolMenuToggle");
 const composerToolActions = $("#composerToolActions");
+const composerToolMenuHome = composerToolActions.parentElement;
+
+function positionComposerToolActions() {
+  if (!composerToolMenu.classList.contains("is-open")) return;
+  const anchor = toolMenuToggle.getBoundingClientRect();
+  const viewport = window.visualViewport;
+  const viewportLeft = viewport && Number.isFinite(viewport.offsetLeft) ? viewport.offsetLeft : 0;
+  const viewportTop = viewport && Number.isFinite(viewport.offsetTop) ? viewport.offsetTop : 0;
+  const viewportWidth = Math.max(1, viewport && viewport.width || document.documentElement.clientWidth || window.innerWidth);
+  const viewportHeight = Math.max(1, viewport && viewport.height || window.innerHeight);
+  const margin = 10;
+  const width = Math.max(120, Math.min(258, viewportWidth - margin * 2));
+  const fullHeight = Math.max(1, composerToolActions.scrollHeight);
+  const spaceAbove = Math.max(0, anchor.top - viewportTop - margin);
+  const spaceBelow = Math.max(0, viewportTop + viewportHeight - anchor.bottom - margin);
+  const openAbove = spaceAbove >= Math.min(fullHeight, 220) || spaceAbove >= spaceBelow;
+  const availableHeight = Math.max(64, Math.min(280, openAbove ? spaceAbove : spaceBelow));
+  const left = Math.max(viewportLeft + margin, Math.min(anchor.left, viewportLeft + viewportWidth - width - margin));
+  let top = openAbove ? anchor.top - availableHeight - margin : anchor.bottom + margin;
+  const minTop = viewportTop + margin;
+  const maxTop = Math.max(minTop, viewportTop + viewportHeight - availableHeight - margin);
+  top = Math.max(minTop, Math.min(top, maxTop));
+
+  composerToolActions.style.position = "fixed";
+  composerToolActions.style.left = Math.round(left) + "px";
+  composerToolActions.style.top = Math.round(top) + "px";
+  composerToolActions.style.bottom = "auto";
+  composerToolActions.style.width = Math.round(width) + "px";
+  composerToolActions.style.maxHeight = Math.round(availableHeight) + "px";
+  composerToolActions.style.overflowY = fullHeight > availableHeight ? "auto" : "visible";
+  composerToolActions.style.overflowX = "hidden";
+}
+
+function restoreComposerToolActions() {
+  composerToolActions.classList.remove("is-portal-open");
+  composerToolActions.style.removeProperty("position");
+  composerToolActions.style.removeProperty("left");
+  composerToolActions.style.removeProperty("top");
+  composerToolActions.style.removeProperty("right");
+  composerToolActions.style.removeProperty("bottom");
+  composerToolActions.style.removeProperty("width");
+  composerToolActions.style.removeProperty("max-height");
+  composerToolActions.style.removeProperty("overflow-y");
+  composerToolActions.style.removeProperty("overflow-x");
+  composerToolMenuHome.appendChild(composerToolActions);
+}
+
 function setComposerToolMenuOpen(open, restoreFocus = false) {
   const isOpen = !!open;
   composerToolMenu.classList.toggle("is-open", isOpen);
@@ -2899,8 +2977,20 @@ function setComposerToolMenuOpen(open, restoreFocus = false) {
   toolMenuToggle.title = isOpen ? "Close tools" : "Open tools";
   composerToolActions.setAttribute("aria-hidden", String(!isOpen));
   composerToolActions.inert = !isOpen;
+
+  if (isOpen) {
+    // Render in the document top layer so composer/scroll containers cannot clip it.
+    document.body.appendChild(composerToolActions);
+    composerToolActions.classList.add("is-portal-open");
+    positionComposerToolActions();
+    window.requestAnimationFrame(positionComposerToolActions);
+  } else {
+    restoreComposerToolActions();
+  }
+
   if (restoreFocus) toolMenuToggle.focus({ preventScroll: true });
 }
+
 toolMenuToggle.addEventListener("click", () => {
   setComposerToolMenuOpen(!composerToolMenu.classList.contains("is-open"));
 });
@@ -2910,7 +3000,9 @@ composerToolActions.addEventListener("click", event => {
   setComposerToolMenuOpen(false, true);
 });
 document.addEventListener("click", event => {
-  if (composerToolMenu.classList.contains("is-open") && !composerToolMenu.contains(event.target)) {
+  if (composerToolMenu.classList.contains("is-open") &&
+      !composerToolMenu.contains(event.target) &&
+      !composerToolActions.contains(event.target)) {
     setComposerToolMenuOpen(false);
   }
 });
@@ -2920,6 +3012,20 @@ document.addEventListener("keydown", event => {
     setComposerToolMenuOpen(false, true);
   }
 });
+
+// Keep the portalled menu anchored when the viewport changes, the page scrolls,
+// or the mobile keyboard resizes/pans the visual viewport.
+const repositionComposerToolMenu = () => {
+  if (composerToolMenu.classList.contains("is-open")) {
+    window.requestAnimationFrame(positionComposerToolActions);
+  }
+};
+window.addEventListener("resize", repositionComposerToolMenu, { passive: true });
+window.addEventListener("scroll", repositionComposerToolMenu, { passive: true, capture: true });
+if (window.visualViewport) {
+  window.visualViewport.addEventListener("resize", repositionComposerToolMenu, { passive: true });
+  window.visualViewport.addEventListener("scroll", repositionComposerToolMenu, { passive: true });
+}
 $("#thinkMode").addEventListener("click", () => setThinkModeEnabled(!thinkModeEnabled));
 $("#send").addEventListener("click", () => { if (busy && ctl) ctl.abort(); });
 let restoreComposerAfterFilePicker = false;
