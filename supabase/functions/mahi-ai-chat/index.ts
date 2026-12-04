@@ -2940,10 +2940,11 @@ async function generateTaskModeAnswer(
     }
     // Allocate a fair slice to every configured route. Keep a synthesis reserve
     // when possible, but never skip a remaining provider just to preserve it.
+    const finalizationReserveMs = Math.min(5_000, Math.floor(remaining * 0.05));
     const candidateReserve = Math.min(synthesisReserveMs, Math.floor(remaining * 0.25));
     const candidateTimeoutMs = Math.max(1_000, Math.min(
       candidateAttemptCapMs,
-      Math.floor(Math.max(1_000, remaining - candidateReserve) / providersLeft)
+      Math.floor(Math.max(1_000, remaining - candidateReserve - finalizationReserveMs) / providersLeft)
     ));
     let stream: ProviderStream | null = null;
     const started = Date.now();
@@ -3001,15 +3002,20 @@ async function generateTaskModeAnswer(
   ].filter(Boolean).join("\n\n");
   sendStatus("Reviewing the answers and preparing one response…");
 
-  // Any provider that produced a candidate can synthesize. If its free request
-  // lane is unavailable, move to the next candidate provider without revealing it.
+  // Every configured provider gets a bounded synthesis attempt, including routes
+  // that failed while producing a candidate. Never return a partial answer just
+  // because an earlier synthesis provider failed.
   for (let synthesisIndex = 0; synthesisIndex < available.length; synthesisIndex++) {
     const synthesisProvider = available[synthesisIndex];
     if (isCancelled()) return null;
     const remaining = totalBudgetMs - (Date.now() - budgetStartedAt);
     if (remaining <= 0) break;
     const synthesisProvidersLeft = available.length - synthesisIndex;
-    const synthesisTimeout = Math.max(1_000, Math.min(12000, Math.floor(remaining / synthesisProvidersLeft)));
+    const finalizationReserveMs = Math.min(5_000, Math.floor(remaining * 0.05));
+    const synthesisTimeout = Math.max(1_000, Math.min(
+      12000,
+      Math.floor(Math.max(1_000, remaining - finalizationReserveMs) / synthesisProvidersLeft)
+    ));
     const synthesisStarted = Date.now();
     let stream: ProviderStream | null = null;
     try {
@@ -3200,8 +3206,10 @@ async function streamChatResponse(
           // Give each remaining route a fair share while preserving time for fallback
           // and finalization. The previous fixed 8.5–11s deadline routinely cut off
           // healthy providers while they were still streaming their first answer.
-          const reserveForFallbacks = Math.min(6000 * Math.max(0, providersLeft - 1), Math.floor(remaining * 0.25));
-          const fairShareMs = Math.floor((remaining - reserveForFallbacks) / providersLeft);
+          const finalizationReserveMs = Math.min(8_000, Math.floor(remaining * 0.08));
+          const attemptBudgetMs = Math.max(1_000, remaining - finalizationReserveMs);
+          const reserveForFallbacks = Math.min(6000 * Math.max(0, providersLeft - 1), Math.floor(attemptBudgetMs * 0.25));
+          const fairShareMs = Math.floor((attemptBudgetMs - reserveForFallbacks) / providersLeft);
           const providerBudget = Math.max(1000, Math.min(maxAttemptMs, fairShareMs));
           const provider = available[index];
           const providerStartedAt = Date.now();
