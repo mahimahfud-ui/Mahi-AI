@@ -169,7 +169,7 @@
     thinkModeEnabled = !!enabled;
     if (ui.thinkModeButton) {
       ui.thinkModeButton.setAttribute("aria-pressed", String(thinkModeEnabled));
-      ui.thinkModeButton.classList.toggle("is-active", thinkModeEnabled);
+      ui.thinkModeButton.classList.toggle("on", thinkModeEnabled);
       ui.thinkModeButton.title = thinkModeEnabled
         ? "Think mode is on: compare candidate answers and choose the strongest response"
         : "Think mode is off: use the normal fast response route";
@@ -2171,8 +2171,8 @@
         body: JSON.stringify({
           conversation_id: temporaryChatMode ? null : conversationId,
           temporary_chat: temporaryChatMode,
-          think_mode: useThinkMode && selectedModel === "auto",
-          selected_model: selectedModel === "auto" ? "" : selectedModel,
+          think_mode: useThinkMode,
+          selected_model: useThinkMode || selectedModel === "auto" ? "" : selectedModel,
           branch_context: branchRequest,
           custom_instructions: chatPreferences.customInstructions,
           response_style: chatPreferences.responseStyle,
@@ -2651,17 +2651,12 @@
     selectedModel = ui.modelPicker.value || "auto";
     ui.modelPicker.addEventListener("change", () => {
       selectedModel = ui.modelPicker.value || "auto";
-      if (selectedModel !== "auto") setThinkModeEnabled(false);
-      if (ui.thinkModeButton) {
-        ui.thinkModeButton.disabled = selectedModel !== "auto";
-        ui.thinkModeButton.title = selectedModel !== "auto" ? "Think mode is available when Auto is selected" : "Think mode compares answers from connected models";
-      }
     });
-    if (ui.thinkModeButton) ui.thinkModeButton.disabled = selectedModel !== "auto";
   }
-  if (ui.thinkModeButton) ui.thinkModeButton.addEventListener("click", () => {
-    if (selectedModel === "auto") setThinkModeEnabled(!thinkModeEnabled);
-  });
+  if (ui.thinkModeButton) {
+    ui.thinkModeButton.disabled = false;
+    ui.thinkModeButton.addEventListener("click", () => setThinkModeEnabled(!thinkModeEnabled));
+  }
   if (ui.stop) ui.stop.addEventListener("click", () => {
     if (activeRequestController && busy) activeRequestController.abort();
   });
