@@ -70,7 +70,7 @@ test("Think Mode checks each configured provider and synthesizes its independent
   const start = edge.indexOf("async function generateTaskModeAnswer");
   const end = edge.indexOf("async function streamChatResponse", start);
   const think = edge.slice(start, end);
-  assert.match(think, /for \(const provider of available\)/);
+  assert.match(think, /for \(let providerIndex = 0; providerIndex < available\.length; providerIndex\+\+\)/);
   assert.doesNotMatch(think, /Promise\.all/);
   assert.match(think, /CANDIDATE ANSWER/);
   assert.match(think, /FINAL SYNTHESIS/);
@@ -82,7 +82,7 @@ test("Think Mode checks each configured provider and synthesizes its independent
 test("daily caps, retry-after, consent and concurrent-lane errors produce cooldowns", () => {
   assert.match(edge, /daily_usage_exceeded|daily_limit_free/);
   assert.match(edge, /free_lane_busy|too many concurrent/);
-  assert.match(edge, /retryAfterMatch/);
+  assert.match(edge, /retryMatch/);
   assert.match(edge, /free_consent_required/);
   assert.match(edge, /providerCooldownUntilFromError\(reason, name\)/);
 });
