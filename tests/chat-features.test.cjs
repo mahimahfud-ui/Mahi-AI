@@ -42,15 +42,16 @@ test("provider routing and credentials remain server-side", () => {
 });
 
 
+
 test("the plus menu exposes all five actions in a body-level responsive popover", () => {
   for (const id of ["toolCamera", "toolMedia", "attach", "toolConnectors", "toolSkills"]) {
-    assert.match(html, new RegExp('id="' + id + '"'));
+    assert.ok(html.includes('id="' + id + '"'), "missing composer tool: " + id);
   }
-  assert.match(html, /document\\.body\\.appendChild\\(composerToolActions\\)/);
-  assert.match(html, /composerToolActions\\.classList\\.add\\("is-portal-open"\\)/);
-  assert.match(html, /function positionComposerToolActions\\(\\)/);
-  assert.match(html, /window\\.visualViewport/);
-  assert.match(html, /composerToolActions\\.style\\.overflowY = fullHeight > availableHeight \\? "auto" : "visible"/);
-  assert.match(html, /!composerToolActions\\.contains\\(event\\.target\\)/);
-  assert.match(html, /body > \\.composer-tool-actions\\.is-portal-open/);
+  assert.ok(html.includes("document.body.appendChild(composerToolActions)"));
+  assert.ok(html.includes('composerToolActions.classList.add("is-portal-open")'));
+  assert.ok(html.includes("function positionComposerToolActions()"));
+  assert.ok(html.includes("window.visualViewport"));
+  assert.ok(html.includes('composerToolActions.style.overflowY = fullHeight > availableHeight ? "auto" : "visible"'));
+  assert.ok(html.includes("!composerToolActions.contains(event.target)"));
+  assert.ok(html.includes("body > .composer-tool-actions.is-portal-open"));
 });
