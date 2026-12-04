@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 
 const edge = fs.readFileSync(require.resolve("../supabase/functions/mahi-ai-chat/index.ts"), "utf8");
+const setup = fs.readFileSync(require.resolve("../FREE_PROVIDER_SETUP.md"), "utf8");
 
 test("only the six requested server-side providers are enabled", () => {
   assert.match(edge, /const KNOWN_PROVIDERS = \["unorouter","openrouter","anonrouter","openference","venice","oneaiapikey"\]/);
@@ -28,22 +29,31 @@ test("every requested provider uses its private API key and correct OpenAI-compa
     "https://api.oneaiapikey.com/v1/chat/completions"
   ]) assert.ok(edge.includes(endpoint), "missing endpoint " + endpoint);
   assert.match(edge, /stream: true/);
+  for (const page of [
+    "https://unorouter.com/en/token",
+    "https://openrouter.ai/workspaces/default/keys",
+    "https://anonrouter.ai/home/api-keys",
+    "https://openference.com/user/tokens",
+    "https://venice.ai/settings/api?create_key=true",
+    "https://oneaiapikey.com/console/keys"
+  ]) assert.ok(setup.includes(page), "missing provider key page " + page);
 });
 
 test("free model routes stay pinned to free IDs where the provider offers them", () => {
-  assert.match(edge, /configured === "openrouter\/free" \|\| configured\.endsWith\(":free"\) \? configured : "openrouter\/free"/);
-  assert.match(edge, /configured === "anonrouter\/free" \|\| configured\.endsWith\(":free"\) \? configured : "anonrouter\/free"/);
-  assert.match(edge, /configured\.endsWith\(":free"\) \? configured : "agnes-2\.0-flash:free"/);
+  assert.match(edge, /configured === "openrouter\/free" \|\| configured\.endsWith\(\":free\"\) \? configured : "openrouter\/free"/);
+  assert.match(edge, /configured === "anonrouter\/free" \|\| configured\.endsWith\(\":free\"\) \? configured : "anonrouter\/free"/);
+  assert.match(edge, /configured\.endsWith\(\":free\"\) \? configured : "glm-5\.3:free"/);
   assert.match(edge, /const allowed = \["DeepSeek-V4\.1-Flash-1017-Free"\]/);
   assert.match(edge, /"qwen-qwen3\.8-27b:free"/);
   assert.match(edge, /ONE_AI_FREE_MODELS/);
 });
 
-test("Venice is available only when its API key exists, without a false free-tier gate", () => {
+test("Venice is excluded unless its separately metered API route is explicitly enabled", () => {
   const configured = edge.slice(edge.indexOf("function providerIsConfigured"), edge.indexOf("type ProviderHealthSample"));
-  assert.match(configured, /name === "venice"\) return configuredSecret\(\["VENICE_API_KEY"\]\)/);
-  assert.doesNotMatch(edge, /VENICE_FREE_ACCESS_ENABLED/);
-  assert.match(edge, /"venice-uncensored"/);
+  assert.match(configured, /name === "venice"\) return flagEnabled\("VENICE_API_ENABLED"\) && configuredSecret\(\["VENICE_API_KEY"\]\)/);
+  assert.match(edge, /if \(name === "venice" && !flagEnabled\("VENICE_API_ENABLED"\)\)/);
+  assert.match(edge, /"deepseek-v4-1-flash-1017-uncensored"/);
+  assert.match(setup, /Venice API usage is metered separately/);
 });
 
 test("normal mode tries providers sequentially and does not stream rejected drafts", () => {
@@ -56,7 +66,7 @@ test("normal mode tries providers sequentially and does not stream rejected draf
   assert.doesNotMatch(edge, /attemptStreamed/);
 });
 
-test("Think Mode checks configured providers sequentially, then synthesizes their independent answers", () => {
+test("Think Mode checks each configured provider and synthesizes its independent answers", () => {
   const start = edge.indexOf("async function generateTaskModeAnswer");
   const end = edge.indexOf("async function streamChatResponse", start);
   const think = edge.slice(start, end);
@@ -64,20 +74,31 @@ test("Think Mode checks configured providers sequentially, then synthesizes thei
   assert.doesNotMatch(think, /Promise\.all/);
   assert.match(think, /CANDIDATE ANSWER/);
   assert.match(think, /FINAL SYNTHESIS/);
+  assert.match(think, /for \(const synthesisProvider of candidates\.map/);
+  assert.match(think, /return null;/);
   assert.match(think, /Reviewing the answers and preparing one response/);
 });
 
-test("daily caps and temporary capacity errors trigger a provider cooldown", () => {
+test("daily caps, retry-after, consent and concurrent-lane errors produce cooldowns", () => {
   assert.match(edge, /daily_usage_exceeded|daily_limit_free/);
   assert.match(edge, /free_lane_busy|too many concurrent/);
-  assert.match(edge, /providerCooldownMs\(reason, name\)/);
+  assert.match(edge, /retryAfterMatch/);
+  assert.match(edge, /free_consent_required/);
+  assert.match(edge, /providerCooldownUntilFromError\(reason, name\)/);
 });
 
-test("provider failure messages stay generic and do not expose quotas or provider details", () => {
+test("provider cooldowns persist beyond a warm Edge Function isolate", () => {
+  assert.match(edge, /async function persistProviderCooldown/);
+  assert.match(edge, /async function loadPersistedProviderCooldowns/);
+  assert.match(edge, /async function clearPersistedProviderCooldown/);
+  assert.match(edge, /mahi_ai_provider_cooldowns/);
+  assert.match(edge, /await loadPersistedProviderCooldowns\(\)/);
+});
+
+test("provider failure messages stay generic and do not expose quota or provider details", () => {
   const start = edge.indexOf("function allProvidersFailedMessage");
   const end = edge.indexOf("\ntype TaskModeResult", start);
   const message = edge.slice(start, end);
-  assert.match(message, /আবার চেষ্টা করো/);
-  assert.match(message, /Please try again/);
-  assert.doesNotMatch(message, /"[^"]*(?:quota|credits|provider|API key|billing)[^"]*"/i);
+  assert.match(message, /return "Try again\."/);
+  assert.doesNotMatch(message, /quota|credits|provider|API key|billing/i);
 });
