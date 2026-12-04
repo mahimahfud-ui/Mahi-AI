@@ -33,7 +33,7 @@ test("Prompt Library ships searchable starters and supports bounded browser-loca
   assert.match(html, /id="promptSearch"/);
   assert.match(html, /id="promptCategoryFilter"/);
   assert.match(html, /id="promptEditor"/);
-  assert.match(html, /id="savePrompt"/);
+  assert.match(html, /id="promptSaveCurrent"/, "saving the composer text remains available inside Prompt Library");
   assert.match(prompts, /const PROMPTS_KEY = "mahicloud\.prompts\.v1"/);
   assert.match(prompts, /const BUILTIN_PROMPTS = \[/);
   assert.match(prompts, /function normalizeSavedPrompt\(/);
