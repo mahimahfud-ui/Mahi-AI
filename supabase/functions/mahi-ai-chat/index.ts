@@ -785,14 +785,20 @@ async function fetchProviderWithGatewayFallback(
   return await fetchWithTimeout(directUrl, init, timeoutMs);
 }
 
-function providerIsConfigured(name: string, _task = "general"): boolean {
+function providerSecretConfigured(name: string): boolean {
   if (name === "unorouter") return configuredSecret(["UNOROUTER_API_KEY"]);
   if (name === "openrouter") return configuredSecret(["OPENROUTER_API_KEY"]);
   if (name === "anonrouter") return configuredSecret(["ANONROUTER_API_KEY"]);
   if (name === "openference") return configuredSecret(["OPENFERENCE_API_KEY"]);
-  if (name === "venice") return flagEnabled("VENICE_API_ENABLED") && configuredSecret(["VENICE_API_KEY"]);
+  if (name === "venice") return configuredSecret(["VENICE_API_KEY"]);
   if (name === "oneaiapikey") return configuredSecret(["ONEAIAPIKEY_API_KEY"]);
+  if (name === "aihorde") return configuredSecret(["AI_HORDE_API_KEY"]);
   return false;
+}
+function providerIsConfigured(name: string, _task = "general"): boolean {
+  if (name === "aihorde") return true; // AI Horde also supports its public anonymous key.
+  if (name === "venice") return flagEnabled("VENICE_API_ENABLED") && providerSecretConfigured(name);
+  return providerSecretConfigured(name);
 }
 
 type ProviderHealthSample = {
@@ -875,6 +881,10 @@ function providerCooldownUntilFromError(reason: string, _provider = ""): number 
   if (/free_models_not_enabled|free_models_not_eligible|anonymous_consent_required|free_consent_required|consent required/.test(message)) {
     return now + 6 * 60 * 60_000;
   }
+  if (/no_eligible_worker|queue_unavailable|no_worker_supports_features|frontatcapacity|too_many_prompts|chatrequestfaulted|chatstreamdiverged/.test(message)) {
+    return retryUntil || now + 30_000;
+  }
+  if (/kudosupfront|max_kudos_exceeded/.test(message)) return now + 60_000;
   if (/free_lane_busy|free_capacity_exhausted|free_account_capacity_exhausted|concurrent.{0,30}(?:limit|request)|too many concurrent/.test(message)) {
     return retryUntil || now + 45_000;
   }
@@ -977,8 +987,8 @@ function providerOrder(
   _includeCoolingDown = false
 ): string[] {
   const preferred = isPornRelatedPrompt(prompt)
-    ? ["venice", "unorouter", "openrouter", "anonrouter", "openference", "oneaiapikey"]
-    : ["unorouter", "openrouter", "anonrouter", "openference", "venice", "oneaiapikey"];
+    ? ["venice", "unorouter", "openrouter", "anonrouter", "openference", "oneaiapikey", "aihorde"]
+    : ["unorouter", "openrouter", "anonrouter", "openference", "venice", "oneaiapikey", "aihorde"];
   return preferred.filter((name) => providerIsConfigured(name) && !providerIsCoolingDown(name));
 }
 
@@ -1048,7 +1058,7 @@ type MahiAIAdminConfig = {
   blockedUsers?: string[]; maintenance?: { enabled: boolean; message: string };
   announcement?: string; templates?: { title: string; prompt: string }[];
 };
-const KNOWN_PROVIDERS = ["unorouter","openrouter","anonrouter","openference","venice","oneaiapikey"];
+const KNOWN_PROVIDERS = ["unorouter","openrouter","anonrouter","openference","venice","oneaiapikey","aihorde"];
 // Model aliases are disabled; routes follow the private priority order.
 const PUBLIC_MODEL_PROVIDERS: Record<string, string> = {};
 const ADMIN_CONFIG_ID = "global";
@@ -1305,9 +1315,16 @@ async function handleMahiAIAdminAction(action: unknown, input: any, user: { id: 
       cachedMahiAIAdminConfig = config; lastGoodMahiAIAdminConfig = config; cachedMahiAIAdminConfigAt = Date.now();
       const runtime = KNOWN_PROVIDERS.map((name) => {
         const health = providerHealth.get(name);
-        return { name, configured: providerIsConfigured(name), cooling: providerIsCoolingDown(name),
-          successes: health?.successes || 0, failures: health?.failures || 0,
-          avg_ms: Math.round(health?.averageLatencyMs || 0) };
+        return {
+          name,
+          configured: providerIsConfigured(name),
+          api_key_present: providerSecretConfigured(name),
+          auth_mode: name === "aihorde" && !providerSecretConfigured(name) ? "anonymous_fallback" : "api_key",
+          cooling: providerIsCoolingDown(name),
+          successes: health?.successes || 0,
+          failures: health?.failures || 0,
+          avg_ms: Math.round(health?.averageLatencyMs || 0)
+        };
       });
       return json(200, { ok: true, config, runtime }, responseCors);
     } catch (error) {
@@ -1889,6 +1906,56 @@ async function readProviderError(response: Response): Promise<string> {
     return response.status + " " + body.slice(0, 1600) + (diagnostics ? " " + diagnostics : "");
   } catch (_) { return "Provider request failed with status " + response.status; }
 }
+const AI_HORDE_CHAT_MODELS_CACHE_MS = 30_000;
+const aiHordeModelCache = new Map<string, { modelIds: string[]; expiresAt: number }>();
+
+async function getAIHordeModelCandidates(apiKey: string, requiresVision: boolean): Promise<string[]> {
+  const cacheKey = requiresVision ? "vision" : "text";
+  const cached = aiHordeModelCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) return [...cached.modelIds];
+
+  const response = await fetchWithTimeout("https://oai.aihorde.net/v1/models", {
+    method: "GET",
+    headers: {
+      "Authorization": "Bearer " + apiKey,
+      "X-Title": "MahiCloud"
+    }
+  }, 7000);
+  if (!response.ok) throw new Error(await readProviderError(response));
+
+  const payload = await response.json();
+  const cards = Array.isArray(payload?.data) ? payload.data : [];
+  const candidates = cards
+    .filter((card: any) => {
+      if (typeof card?.id !== "string" || !card.id.trim() || card.id.includes(":")) return false;
+      const workers = Number(card?.x_horde?.workers ?? card?.x_horde?.worker_count ?? 0);
+      if (!Number.isFinite(workers) || workers < 1) return false;
+      const supported = Array.isArray(card?.supported_parameters) ? card.supported_parameters : [];
+      if (!supported.includes("max_tokens")) return false;
+      if (requiresVision) {
+        const modalities = card?.architecture?.input_modalities ??
+          card?.architecture?.inputModalities ?? card?.input_modalities ?? [];
+        if (!Array.isArray(modalities) || !modalities.includes("image")) return false;
+      }
+      return true;
+    })
+    .sort((a: any, b: any) => {
+      const workersDiff = Number(b?.x_horde?.workers || 0) - Number(a?.x_horde?.workers || 0);
+      if (workersDiff) return workersDiff;
+      return Number(b?.top_provider?.max_completion_tokens || 0) - Number(a?.top_provider?.max_completion_tokens || 0);
+    })
+    .slice(0, 5)
+    .map((card: any) => card.id as string);
+
+  if (!candidates.length) {
+    throw new Error(requiresVision
+      ? "AI Horde has no online chat workers advertising image input"
+      : "AI Horde has no online text chat workers");
+  }
+  aiHordeModelCache.set(cacheKey, { modelIds: candidates, expiresAt: Date.now() + AI_HORDE_CHAT_MODELS_CACHE_MS });
+  return candidates;
+}
+
 async function openAICompatible(provider: string, url: string, key: string, model: string, messages: ChatMessage[], extraHeaders: Record<string, string> = {}, timeoutMs = 45000, systemOverride?: string): Promise<string> {
   const response = await fetchProviderWithGatewayFallback(provider, url, {
     method: "POST",
@@ -2261,11 +2328,14 @@ async function startProviderStream(name: string, messages: ChatMessage[], task: 
     anonrouter: { keyNames: ["ANONROUTER_API_KEY"], url: "https://api.anonrouter.ai/v1/chat/completions", model: anonRouterModel() },
     openference: { keyNames: ["OPENFERENCE_API_KEY"], url: "https://api.openference.com/v1/chat/completions", model: openferenceModel() },
     venice: { keyNames: ["VENICE_API_KEY"], url: "https://api.venice.ai/api/v1/chat/completions", model: envFirst(["VENICE_MODEL"]) || "deepseek-v4-1-flash-1017-uncensored" },
-    oneaiapikey: { keyNames: ["ONEAIAPIKEY_API_KEY"], url: "https://api.oneaiapikey.com/v1/chat/completions", model: oneAIAPIKeyModel() }
+    oneaiapikey: { keyNames: ["ONEAIAPIKEY_API_KEY"], url: "https://api.oneaiapikey.com/v1/chat/completions", model: oneAIAPIKeyModel() },
+    aihorde: { keyNames: ["AI_HORDE_API_KEY"], url: "https://oai.aihorde.net/v1/chat/completions", model: "" }
   };
   const selected = providerConfig[name];
   if (!selected) { cleanup(); throw new Error("Provider is not in the free-only allowlist"); }
-  const key = envFirst(selected.keyNames);
+  const key = name === "aihorde"
+    ? envFirst(selected.keyNames) || "0000000000"
+    : envFirst(selected.keyNames);
   if (!key) { cleanup(); throw new Error("Not configured"); }
   if (name === "venice" && !flagEnabled("VENICE_API_ENABLED")) {
     cleanup();
@@ -2275,9 +2345,10 @@ async function startProviderStream(name: string, messages: ChatMessage[], task: 
     "Content-Type": "application/json", "Authorization": "Bearer " + key, "X-Title": "MahiCloud"
   };
   if (name === "openrouter") headers["HTTP-Referer"] = "https://github.com/mahimahfud-ui/Mahi-AI";
-  const maxTokens = name === "anonrouter" ? 1024 : name === "oneaiapikey" ? 2048 : name === "openrouter" ? 2048 : 4096;
+  // AI Horde's anonymous/free allowance can shrink with queue pressure to 512 tokens.
+  const maxTokens = name === "aihorde" ? 512 : name === "anonrouter" ? 1024 : name === "oneaiapikey" ? 2048 : name === "openrouter" ? 2048 : 4096;
   const streamMessages = chatMessages.map((message: any) => ({ ...message }));
-  if (["openrouter", "openference", "anonrouter", "unorouter", "venice"].includes(name) &&
+  if (["openrouter", "openference", "anonrouter", "unorouter", "venice", "aihorde"].includes(name) &&
       attachments.some((item) => item.inline && item.base64 && item.mimeType.startsWith("image/"))) {
     const lastUserIndex = streamMessages.map((message: any) => message.role).lastIndexOf("user");
     if (lastUserIndex >= 0) {
@@ -2289,7 +2360,8 @@ async function startProviderStream(name: string, messages: ChatMessage[], task: 
     }
   }
   url = selected.url;
-  const modelCandidates = name === "unorouter" ? unoRouterModelCandidates() : [selected.model];
+  const requiresVision = attachments.some((item) => item.inline && item.base64 && item.mimeType.startsWith("image/"));
+  let modelCandidates = name === "unorouter" ? unoRouterModelCandidates() : [selected.model];
   const request = async (targetUrl: string, model: string): Promise<{ response: Response; controller: AbortController }> => {
     const remaining = timeoutMs - (Date.now() - startedAt);
     if (remaining <= 0) throw new Error("Provider request deadline exceeded");
@@ -2304,7 +2376,16 @@ async function startProviderStream(name: string, messages: ChatMessage[], task: 
       const response = await fetch(targetUrl, {
         method: "POST",
         headers,
-        body: JSON.stringify({ model, messages: streamMessages, temperature: 0.3, max_tokens: maxTokens, stream: true }),
+        body: JSON.stringify(name === "aihorde"
+          ? {
+              models: modelCandidates,
+              messages: streamMessages,
+              temperature: 0.3,
+              max_tokens: maxTokens,
+              stream: true,
+              horde: { max_kudos: 1, context_fit: "truncate_oldest" }
+            }
+          : { model, messages: streamMessages, temperature: 0.3, max_tokens: maxTokens, stream: true }),
         signal: requestController.signal
       });
       return { response, controller: requestController };
@@ -2318,10 +2399,12 @@ async function startProviderStream(name: string, messages: ChatMessage[], task: 
   };
 
   try {
+    if (name === "aihorde") modelCandidates = await getAIHordeModelCandidates(key, requiresVision);
     const directUrl = url;
-    const routedUrl = await cloudflareGatewayUrl(name, directUrl);
+    const routedUrl = name === "aihorde" ? directUrl : await cloudflareGatewayUrl(name, directUrl);
     let lastReason = "Provider did not return a response";
-    for (let index = 0; index < modelCandidates.length; index++) {
+    const attemptCount = name === "aihorde" ? 1 : modelCandidates.length;
+    for (let index = 0; index < attemptCount; index++) {
       const currentModel = modelCandidates[index];
       let attempt: { response: Response; controller: AbortController };
       try {

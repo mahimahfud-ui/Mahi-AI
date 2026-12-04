@@ -6,7 +6,7 @@ const edge = fs.readFileSync(require.resolve("../supabase/functions/mahi-ai-chat
 const setup = fs.readFileSync(require.resolve("../FREE_PROVIDER_SETUP.md"), "utf8");
 
 test("Venice uses the configured API key and official OpenAI-compatible endpoint", () => {
-  assert.match(edge, /name === "venice"\) return flagEnabled\("VENICE_API_ENABLED"\) && configuredSecret\(\["VENICE_API_KEY"\]\)/);
+  assert.match(edge, /name === "venice"\) return flagEnabled\("VENICE_API_ENABLED"\) && providerSecretConfigured\(name\)/);
   assert.match(edge, /https:\/\/api\.venice\.ai\/api\/v1\/chat\/completions/);
   assert.match(edge, /deepseek-v4-1-flash-1017-uncensored/);
   assert.doesNotMatch(edge, /VENICE_FREE_ACCESS_ENABLED/);
