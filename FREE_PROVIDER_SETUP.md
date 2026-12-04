@@ -6,7 +6,7 @@ MahiCloud's server-side provider fallback is restricted to the providers below. 
 
 Open the Supabase project that hosts the `mahi-ai-chat` Edge Function, then go to **Project Settings → Edge Functions → Secrets**:
 
-https://supabase.com/dashboard/project/shwqsljicmhflnvjqjah/settings/functions
+https://supabase.com/dashboard/project/husydmiujigyonlxbuuj/settings/functions
 
 Add these secret names exactly as written. Keep keys in Supabase secrets only; do not put them in `public/config.js`, HTML, JavaScript, Render environment variables, or GitHub source.
 
