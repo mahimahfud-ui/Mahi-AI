@@ -37,3 +37,11 @@ test("the application keeps live backend and safe code preview integration", () 
   assert.match(html, /sandbox="allow-scripts"/);
   assert.match(html, /connect-src.{0,12}none/);
 });
+
+
+test("the composer writing surface has no border or focus ring", () => {
+  assert.match(html, /#composer \.box:focus-within[\s\S]*?border:\s*0\s*!important/);
+  assert.match(html, /#composer \.box:focus-within[\s\S]*?box-shadow:\s*none\s*!important/);
+  assert.match(html, /#composer #in:focus-visible[\s\S]*?border:\s*0\s*!important/);
+  assert.match(html, /#composer #in:focus-visible[\s\S]*?outline:\s*0\s*!important/);
+});

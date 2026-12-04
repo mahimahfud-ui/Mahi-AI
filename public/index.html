@@ -1297,6 +1297,36 @@ body > .composer-tool-actions.is-portal-open > button:hover .composer-tool-icon 
     transform: none !important;
   }
 }
+
+/* Composer writing surface: never draw a focus border or ring. */
+#composer .box,
+#composer .box:hover,
+#composer .box:focus,
+#composer .box:focus-within,
+#composer .box:active {
+  border: 0 !important;
+  outline: 0 !important;
+  box-shadow: none !important;
+}
+#composer .box:focus-within::before,
+#composer .box::before,
+#composer .box::after { opacity: 0 !important; box-shadow: none !important; }
+#composer #in,
+#composer #in:hover,
+#composer #in:focus,
+#composer #in:focus-visible,
+#composer #in:active,
+#composer #in:autofill,
+#composer #in:-webkit-autofill {
+  background: transparent !important;
+  border: 0 !important;
+  outline: 0 !important;
+  box-shadow: none !important;
+  -webkit-appearance: none !important;
+  appearance: none !important;
+  -webkit-tap-highlight-color: transparent !important;
+}
+#composer #in::selection { background: transparent !important; color: inherit !important; }
 </style>
 <link rel="stylesheet" href="/workspace.css?v=20261120">
 </head>
@@ -2205,7 +2235,7 @@ function previewDocument(language, source) {
     return shell(source);
   }
   if (lang === "css") {
-    return shell('<style>' + escapeClosing(source, "style") + '</style><main><h2>CSS live preview</h2><p>Your stylesheet is applied to this preview page.</p><button>Example button</button><article>Sample content</article></main>');
+    return shell('<style>' + escapeClosing(source, "style") + '\n</style><main><h2>CSS live preview</h2><p>Your stylesheet is applied to this preview page.</p><button>Example button</button><article>Sample content</article></main>');
   }
   if (["js","javascript","mjs"].includes(lang)) {
     return shell('<main id="app"><h2>JavaScript preview</h2><p>Output and console messages appear below.</p><div id="output"></div><pre id="console" style="white-space:pre-wrap;background:#111;color:#d7f7df;padding:12px;border-radius:8px;min-height:48px"></pre></main><script>const log=document.getElementById("console");["log","info","warn","error"].forEach(k=>{const old=console[k];console[k]=(...a)=>{log.textContent+=(k.toUpperCase()+": "+a.map(x=>{try{return typeof x==="object"?JSON.stringify(x):String(x)}catch(_){return String(x)}}).join(" ")+"\n");old.apply(console,a)}});try{\n' + escapeClosing(source, "script") + '\n}catch(e){log.textContent+="ERROR: "+e.message}<\\/script>');
