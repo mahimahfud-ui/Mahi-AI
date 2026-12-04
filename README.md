@@ -52,7 +52,7 @@ The Supabase Google callback URL is the Google OAuth redirect URI. The MahiCloud
 
 ## Supabase setup
 
-The database schema is in `supabase/migrations/20261023075646_mahi_ai_core_schema.sql`. It has already been applied to the connected Supabase project as the migration `mahi_ai_core_schema`.
+The database schema is in `supabase/migrations/20261204151258_mahi_ai_core_schema.sql`. It has already been applied to the connected Supabase project as the migration `mahi_ai_core_schema`.
 
 1. Open the [Supabase project](https://supabase.com/dashboard/project/shwqsljicmhflnvjqjah).
 2. In **Authentication → Sign In / Providers**, enable **Anonymous Sign-Ins**. Guest chats are tied to the browser session; clearing site data or changing devices loses access to that guest account.
