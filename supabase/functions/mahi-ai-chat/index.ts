@@ -820,24 +820,70 @@ function recordProviderOutcome(name: string, success: boolean, elapsedMs: number
 
 function providerCooldownUntilFromError(reason: string, _provider = ""): number {
   const message = reason.toLowerCase();
-  const dailyLimit = /daily[_ -]?(?:limit|quota|usage|capacity|requests?)|daily_usage_exceeded|daily_limit_free|free-models-per-day|tokens? per day|requests? per day|per-day quota|free_daily_capacity|daily quota/.test(message);
-  if (dailyLimit) {
-    const resetMatch = message.match(/(?:resets_at|reset_at|resetat)\s*[:=]\s*["']?([^,"'\s}]+)/i);
-    const providerReset = resetMatch?.[1] ? Date.parse(resetMatch[1]) : NaN;
-    if (Number.isFinite(providerReset) && providerReset > Date.now()) return providerReset + 30_000;
-    const now = new Date();
-    const reset = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, 0, 2, 0);
-    return Math.max(Date.now() + 60_000, reset);
+  const now = Date.now();
+  let payload: any = null;
+  const jsonStart = reason.indexOf("{");
+  const jsonEnd = reason.lastIndexOf("}");
+  if (jsonStart >= 0 && jsonEnd > jsonStart) {
+    try { payload = JSON.parse(reason.slice(jsonStart, jsonEnd + 1)); } catch (_) {}
   }
-  const retryAfterMatch = message.match(/retry[-_ ]after[^0-9]{0,20}(\d{1,5})/i);
-  if (retryAfterMatch) return Date.now() + Math.min(3600, Math.max(1, Number(retryAfterMatch[1]))) * 1000;
-  if (/free_consent_required|consent required/.test(message)) return Date.now() + 6 * 60 * 60_000;
-  if (/free_lane_busy|concurrent.{0,30}(?:limit|request)|too many concurrent/.test(message)) return Date.now() + 45_000;
-  if (/\b401\b|\b403\b|invalid api key|authentication failed|rejected the api key/.test(message)) return Date.now() + 5 * 60_000;
-  if (/\b402\b|insufficient.{0,50}(?:balance|credits?)|(?:balance|credits?).{0,50}insufficient|billing limit|pre_consume_token_quota_failed/.test(message)) return Date.now() + 30 * 60_000;
-  if (/\b429\b|quota|rate limit|too many requests|resource.?exhausted/.test(message)) return Date.now() + 30_000;
-  if (/\b404\b|model not found|model .*unavailable/.test(message)) return Date.now() + 2 * 60_000;
-  if (/\b5\d\d\b|timeout|network error|temporarily unavailable|connection timeout/.test(message)) return Date.now() + 15_000;
+  const metadata = payload?.metadata || payload?.error?.metadata || {};
+  const limitSource = String(metadata.limit_source || metadata.limitSource || "").toLowerCase();
+  const responseHeaders = metadata.headers || {};
+  const resetRaw = responseHeaders["X-RateLimit-Reset"] ??
+    responseHeaders["x-ratelimit-reset"] ?? responseHeaders["RateLimit-Reset"] ??
+    responseHeaders["ratelimit-reset"];
+  const parseReset = (value: unknown): number => {
+    if (typeof value === "number" || (typeof value === "string" && /^\d{10,13}$/.test(value.trim()))) {
+      const numeric = Number(value);
+      const timestamp = numeric >= 1_000_000_000_000 ? numeric : numeric * 1000;
+      return Number.isFinite(timestamp) && timestamp > now ? timestamp + 1000 : 0;
+    }
+    if (typeof value === "string") {
+      const parsed = Date.parse(value);
+      return Number.isFinite(parsed) && parsed > now ? parsed + 1000 : 0;
+    }
+    return 0;
+  };
+  const resetMatch = message.match(/(?:x-ratelimit-reset|ratelimit-reset|resets_at|reset_at|resetat)\s*["']?\s*[:=]\s*["']?([^,"'\s}]+)/i);
+  const resetAt = parseReset(resetRaw ?? resetMatch?.[1]);
+  const retryRaw = responseHeaders["Retry-After"] ?? responseHeaders["retry-after"];
+  const retryMatch = reason.match(/retry-after\s*:\s*([^\s,]+)/i) ||
+    reason.match(/retry[-_ ]after[^0-9]{0,20}(\d{1,5})/i);
+  let retryUntil = 0;
+  const retryValue = retryRaw ?? retryMatch?.[1];
+  if (typeof retryValue === "number" || (typeof retryValue === "string" && /^\d{1,5}$/.test(retryValue.trim()))) {
+    retryUntil = now + Math.min(86_400, Math.max(1, Number(retryValue))) * 1000;
+  } else if (typeof retryValue === "string") {
+    const parsed = Date.parse(retryValue);
+    if (Number.isFinite(parsed) && parsed > now) retryUntil = parsed;
+  }
+
+  const dailyLimit = /openrouter_free_tier_daily|daily[_ -]?(?:limit|quota|usage|capacity|requests?)|daily_usage_exceeded|daily_limit_free|free-models-per-day|free_daily_capacity|daily quota|tokens? per day|requests? per day|per-day quota/.test(message);
+  if (dailyLimit) {
+    const providerResetMatch = message.match(/(?:resets_at|reset_at|resetat)\s*[:=]\s*["']?([^,"'\s}]+)/i);
+    const providerReset = parseReset(providerResetMatch?.[1]);
+    if (providerReset) return providerReset + 1000;
+    const nextUtcMidnight = Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth(), new Date(now).getUTCDate() + 1, 0, 2, 0);
+    return Math.max(now + 60_000, nextUtcMidnight);
+  }
+  if (limitSource === "openrouter_free_tier_per_minute") return resetAt || retryUntil || now + 60_000;
+  if (limitSource === "openrouter_in_flight_budget") return retryUntil || resetAt || now + 30_000;
+  if (limitSource === "upstream_provider_shared_pool") return retryUntil || now + 30_000;
+  if (limitSource === "openrouter_key_limit" || limitSource === "openrouter_credits") return now + 6 * 60 * 60_000;
+  if (/free_models_not_enabled|free_models_not_eligible|anonymous_consent_required|free_consent_required|consent required/.test(message)) {
+    return now + 6 * 60 * 60_000;
+  }
+  if (/free_lane_busy|free_capacity_exhausted|free_account_capacity_exhausted|concurrent.{0,30}(?:limit|request)|too many concurrent/.test(message)) {
+    return retryUntil || now + 45_000;
+  }
+  if (resetAt) return resetAt;
+  if (retryUntil) return retryUntil;
+  if (/\b401\b|\b403\b|invalid api key|authentication failed|rejected the api key/.test(message)) return now + 15 * 60_000;
+  if (/\b402\b|insufficient.{0,50}(?:balance|credits?)|(?:balance|credits?).{0,50}insufficient|billing limit|pre_consume_token_quota_failed/.test(message)) return now + 6 * 60 * 60_000;
+  if (/\b429\b|quota|rate limit|too many requests|resource.?exhausted/.test(message)) return now + 30_000;
+  if (/\b404\b|model not found|model .*unavailable/.test(message)) return now + 2 * 60_000;
+  if (/\b5\d\d\b|timeout|network error|temporarily unavailable|connection timeout|stream ended before completion marker/.test(message)) return now + 15_000;
   return 0;
 }
 
@@ -882,10 +928,10 @@ function rememberProviderFailure(name: string, reason: string): void {
   if (!until) return;
   providerCooldownUntil.set(name, until);
   const lower = reason.toLowerCase();
-  const category = /daily_usage_exceeded|daily_limit_free|free-models-per-day|daily quota|per-day quota|daily limit|tokens? per day/.test(lower)
+  const category = /openrouter_free_tier_daily|daily_usage_exceeded|daily_limit_free|free-models-per-day|free_daily_capacity|daily quota|per-day quota|daily limit|tokens? per day/.test(lower)
     ? "daily_limit"
-    : /401|403|invalid api key|authentication/.test(lower) ? "authentication"
-    : /429|quota|rate limit|free_lane_busy|free_capacity_exhausted/.test(lower) ? "rate_limit"
+    : /401|403|invalid api key|authentication|free_models_not_enabled|free_models_not_eligible|anonymous_consent_required|free_consent_required/.test(lower) ? "authentication"
+    : /429|quota|rate limit|free_lane_busy|free_capacity_exhausted|free_account_capacity_exhausted/.test(lower) ? "rate_limit"
     : "temporary";
   void persistProviderCooldown(name, until, category);
 }
@@ -953,6 +999,18 @@ function anonRouterModel(): string {
 function unoRouterModel(): string {
   const configured = envFirst(["UNOROUTER_MODEL"]);
   return configured.endsWith(":free") ? configured : "glm-5.3:free";
+}
+// UnoRouter's free routes have model-specific upstream capacity. Keep the selected
+// model first, then try other currently catalogued free models if that route is busy.
+function unoRouterModelCandidates(): string[] {
+  const fallbacks = [
+    "gemma-4-26b:free",
+    "gemma-4-31b:free",
+    "minimax-m3.1-flash:free",
+    "step-5-preview:free",
+    "gemini-3.6-flash:free"
+  ];
+  return [...new Set([unoRouterModel(), "glm-5.3:free", ...fallbacks])];
 }
 function openferenceModel(): string {
   const configured = envFirst(["OPENFERENCE_MODEL"]);
@@ -1820,8 +1878,12 @@ async function fetchPublicApiContext(prompt: string, task: string): Promise<stri
 async function readProviderError(response: Response): Promise<string> {
   try {
     const body = await response.text();
-    const retryAfter = response.headers.get("retry-after");
-    return response.status + " " + body.slice(0, 500) + (retryAfter ? " Retry-After: " + retryAfter : "");
+    const diagnostics = [
+      ["Retry-After", response.headers.get("retry-after")],
+      ["X-RateLimit-Reset", response.headers.get("x-ratelimit-reset") || response.headers.get("ratelimit-reset")],
+      ["X-RateLimit-Remaining", response.headers.get("x-ratelimit-remaining")]
+    ].filter((entry) => !!entry[1]).map(([name, value]) => name + ": " + value).join(" ");
+    return response.status + " " + body.slice(0, 1600) + (diagnostics ? " " + diagnostics : "");
   } catch (_) { return "Provider request failed with status " + response.status; }
 }
 async function openAICompatible(provider: string, url: string, key: string, model: string, messages: ChatMessage[], extraHeaders: Record<string, string> = {}, timeoutMs = 45000, systemOverride?: string): Promise<string> {
@@ -2011,6 +2073,25 @@ async function* readOpenAIEventStream(response: Response): AsyncGenerator<string
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
+  let sawDone = false;
+  const eventText = (raw: string): string => {
+    try {
+      const event = JSON.parse(raw);
+      if (event?.error) throw new Error("Provider stream returned an error");
+      const choice = event?.choices?.[0];
+      if (choice?.finish_reason === "length") {
+        throw new Error("Provider response was truncated at its output limit");
+      }
+      const value = choice?.delta?.content;
+      return typeof value === "string"
+        ? value
+        : Array.isArray(value) ? value.map((part: any) => part?.text || "").join("") : "";
+    } catch (error) {
+      if (error instanceof Error &&
+          (error.message.includes("truncated") || error.message.includes("stream returned an error"))) throw error;
+      return "";
+    }
+  };
   try {
     while (true) {
       const part = await reader.read();
@@ -2021,35 +2102,26 @@ async function* readOpenAIEventStream(response: Response): AsyncGenerator<string
         if (!line.startsWith("data:")) continue;
         const raw = line.slice(5).trim();
         if (!raw) continue;
-        if (raw === "[DONE]") return;
-        let event: any;
-        try { event = JSON.parse(raw); } catch (_) { continue; }
-        if (event?.error) throw new Error("Provider stream returned an error");
-        const choice = event?.choices?.[0];
-        if (choice?.finish_reason === "length") throw new Error("Provider response was truncated at its output limit");
-        const value = choice?.delta?.content;
-        const text = typeof value === "string"
-          ? value
-          : Array.isArray(value) ? value.map((p: any) => p?.text || "").join("") : "";
+        if (raw === "[DONE]") {
+          sawDone = true;
+          break;
+        }
+        const text = eventText(raw);
         if (text) yield text;
       }
-      if (part.done) break;
+      if (sawDone || part.done) break;
     }
-    if (buffer.startsWith("data:")) {
+    if (!sawDone && buffer.startsWith("data:")) {
       const raw = buffer.slice(5).trim();
-      if (raw && raw !== "[DONE]") {
-        try {
-          const event = JSON.parse(raw);
-          if (event?.error) throw new Error("Provider stream returned an error");
-          if (event?.choices?.[0]?.finish_reason === "length") throw new Error("Provider response was truncated at its output limit");
-          const value = event?.choices?.[0]?.delta?.content;
-          const text = typeof value === "string" ? value : "";
-          if (text) yield text;
-        } catch (error) {
-          if (error instanceof Error && (error.message.includes("truncated") || error.message.includes("stream returned an error"))) throw error;
-        }
+      if (raw === "[DONE]") sawDone = true;
+      else if (raw) {
+        const text = eventText(raw);
+        if (text) yield text;
       }
     }
+    // Some compatible relays close a broken stream without the OpenAI terminal
+    // marker. Never treat that partial text as a completed answer.
+    if (!sawDone) throw new Error("Provider stream ended before completion marker");
   } finally {
     try { reader.releaseLock(); } catch (_) {}
   }
@@ -2161,11 +2233,11 @@ async function* readAnthropicEventStream(response: Response): AsyncGenerator<str
 
 async function startProviderStream(name: string, messages: ChatMessage[], task: string, attachments: PreparedAttachment[] = [], timeoutMs = 25000, adminInstructionContext = "", systemOverride = ""): Promise<ProviderStream> {
   const controller = new AbortController();
+  const startedAt = Date.now();
   const totalTimer = setTimeout(() => controller.abort(), timeoutMs);
   const cleanup = () => { clearTimeout(totalTimer); controller.abort(); };
   let headers: Record<string, string> = { "Content-Type": "application/json" };
   let url = "";
-  let body: Record<string, unknown> = {};
 
   const chatMessages: any[] = [
     { role: "system", content: systemOverride || systemPrompt(task, name, adminInstructionContext) },
@@ -2187,13 +2259,12 @@ async function startProviderStream(name: string, messages: ChatMessage[], task: 
     cleanup();
     throw new Error("Venice API route is disabled until the owner enables it");
   }
-  const model = selected.model;
   headers = {
     "Content-Type": "application/json", "Authorization": "Bearer " + key, "X-Title": "MahiCloud"
   };
   if (name === "openrouter") headers["HTTP-Referer"] = "https://github.com/mahimahfud-ui/Mahi-AI";
-  // Shared free routes have smaller output budgets; keep them inside conservative limits.
-  const maxTokens = name === "anonrouter" ? 1024 : name === "oneaiapikey" ? 2048 : 4096;
+  // Free routers vary in maximum output. Keep each request inside a conservative cap.
+  const maxTokens = name === "anonrouter" ? 1024 : name === "oneaiapikey" ? 2048 : name === "openrouter" ? 2048 : 4096;
   const streamMessages = chatMessages.map((message: any) => ({ ...message }));
   if (["openrouter", "openference", "anonrouter", "unorouter", "venice"].includes(name) &&
       attachments.some((item) => item.inline && item.base64 && item.mimeType.startsWith("image/"))) {
@@ -2207,51 +2278,61 @@ async function startProviderStream(name: string, messages: ChatMessage[], task: 
     }
   }
   url = selected.url;
-  body = { model, messages: streamMessages, temperature: 0.3, max_tokens: maxTokens, stream: true };
-
+  const modelCandidates = name === "unorouter" ? unoRouterModelCandidates() : [selected.model];
   let headerTimer: ReturnType<typeof setTimeout> | undefined;
   try {
     const directUrl = url;
     const routedUrl = await cloudflareGatewayUrl(name, directUrl);
-    const request = (targetUrl: string) => fetch(targetUrl, { method: "POST", headers, body: JSON.stringify(body), signal: controller.signal });
-    let response = await Promise.race([
-      request(routedUrl),
-      new Promise<Response>((_, reject) => {
-        headerTimer = setTimeout(() => {
-          controller.abort();
-          reject(new Error("Provider connection timeout"));
-        }, Math.min(5000, timeoutMs));
-      })
-    ]);
-    if (headerTimer) clearTimeout(headerTimer);
-    if (!response.ok && routedUrl !== directUrl) {
-      await readProviderError(response);
-      // The Cloudflare route is optional: retry direct so a gateway issue does not break chat.
-      const fallbackController = new AbortController();
-      const fallbackTimer = setTimeout(() => fallbackController.abort(), Math.min(5000, timeoutMs));
-      try {
-        let fallbackHeaderTimer: ReturnType<typeof setTimeout> | undefined;
-        response = await Promise.race([
-          fetch(directUrl, { method: "POST", headers, body: JSON.stringify(body), signal: fallbackController.signal }),
-          new Promise<Response>((_, reject) => {
-            fallbackHeaderTimer = setTimeout(() => {
-              fallbackController.abort();
-              reject(new Error("Provider connection timeout"));
-            }, Math.min(5000, timeoutMs));
-          })
-        ]);
-        if (fallbackHeaderTimer) clearTimeout(fallbackHeaderTimer);
-      } finally {
-        clearTimeout(fallbackTimer);
+    const request = async (targetUrl: string): Promise<Response> => {
+      const remaining = Math.max(1000, timeoutMs - (Date.now() - startedAt));
+      return await Promise.race([
+        fetch(targetUrl, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ model: currentModel, messages: streamMessages, temperature: 0.3, max_tokens: maxTokens, stream: true }),
+          signal: controller.signal
+        }),
+        new Promise<Response>((_, reject) => {
+          headerTimer = setTimeout(() => {
+            controller.abort();
+            reject(new Error("Provider connection timeout"));
+          }, Math.min(5000, remaining));
+        })
+      ]);
+    };
+    let lastReason = "Provider did not return a response";
+    for (let index = 0; index < modelCandidates.length; index++) {
+      const currentModel = modelCandidates[index];
+      let response = await request(routedUrl);
+      if (headerTimer) { clearTimeout(headerTimer); headerTimer = undefined; }
+      if (!response.ok && routedUrl !== directUrl) {
+        await readProviderError(response);
+        // Cloudflare is optional; use the direct provider endpoint before trying another model.
+        response = await request(directUrl);
+        if (headerTimer) { clearTimeout(headerTimer); headerTimer = undefined; }
       }
-    }
-    if (!response.ok) {
-      const reason = await readProviderError(response);
+      if (response.ok) {
+        const iterator = readOpenAIEventStream(response);
+        return { provider: name, iterator, cleanup };
+      }
+      lastReason = await readProviderError(response);
+      const status = response.status;
+      const retryableUnoModelError = name === "unorouter" &&
+        (status === 404 || status === 429 || status === 500 || status === 502 || status === 503 || status === 504);
+      if (retryableUnoModelError && index + 1 < modelCandidates.length) {
+        logStructured("warn", "unorouter_model_fallback", {
+          from_model: currentModel,
+          to_model: modelCandidates[index + 1],
+          status,
+          reason_class: status === 429 ? "model_capacity" : "model_unavailable"
+        });
+        continue;
+      }
       cleanup();
-      throw new Error(reason);
+      throw new Error(lastReason);
     }
-    const iterator = readOpenAIEventStream(response);
-    return { provider: name, iterator, cleanup };
+    cleanup();
+    throw new Error(lastReason);
   } catch (error) {
     if (headerTimer) clearTimeout(headerTimer);
     cleanup();
@@ -2721,17 +2802,26 @@ async function generateTaskModeAnswer(
   if (!available.length) return null;
   const needsLongToolExecution = task === "web_research" || task === "code_execution" ||
     attachments.some((item) => item.inline && item.base64);
-  const candidateTimeoutMs = mode !== "auto" ? 20000 : needsLongToolExecution ? 22000 : 14500;
-  const modeLabel = mode.charAt(0).toUpperCase() + mode.slice(1);
+  const synthesisReserveMs = Math.min(45_000, Math.max(18_000, Math.floor(totalBudgetMs * 0.25)));
+  const candidateAttemptCapMs = needsLongToolExecution ? 30_000 : 22_000;
   const candidateContext = [
     adminInstructionContext,
     "[" + mode.toUpperCase() + " MODE — INDEPENDENT DRAFT]\nAnswer the user's request independently while following the selected mode instructions above. Check accuracy, completeness and relevant edge cases. Preserve the requested language and format. Never invent facts, citations, or tool use. If you cannot answer, return exactly [[MAHICLOUD_CANNOT_ANSWER]] and nothing else. Do not reveal hidden chain-of-thought or mention this internal comparison or routing."
   ].filter(Boolean).join("\n\n");
   const candidates: Array<{ provider: string; text: string }> = [];
-  let completed = 0;
   sendStatus("Comparing the available answers…");
   // Run independent drafts sequentially so single-request free lanes can still participate.
-  for (const provider of available) {
+  // Reserve a meaningful slice of the request budget for synthesis instead of spending
+  // the entire deadline collecting drafts that cannot be combined into a final answer.
+  for (let providerIndex = 0; providerIndex < available.length; providerIndex++) {
+    const provider = available[providerIndex];
+    const remaining = totalBudgetMs - (Date.now() - budgetStartedAt);
+    const providersLeft = available.length - providerIndex;
+    if (remaining <= synthesisReserveMs + 7000) break;
+    const candidateTimeoutMs = Math.max(10_000, Math.min(
+      candidateAttemptCapMs,
+      Math.floor((remaining - synthesisReserveMs) / providersLeft)
+    ));
     let stream: ProviderStream | null = null;
     const started = Date.now();
     try {
@@ -2771,7 +2861,6 @@ async function generateTaskModeAnswer(
       }
     } finally {
       if (stream) { try { stream.cleanup(); } catch (_) {} activeStreams.delete(stream); }
-      completed += 1;
       if (!isCancelled()) sendStatus("Checking the response…");
     }
   }
@@ -2979,8 +3068,13 @@ async function streamChatResponse(
           // for the provider to ingest an attachment before generating an answer.
           const taskNeedsLongToolExecution = task === "web_research" || task === "code_execution" || hasInlineAttachments;
           // Explicit task modes use parallel provider attempts above; this bounded sequential path is for Auto mode.
-          const maxAttemptMs = taskNeedsLongToolExecution ? 24000 : index === 0 ? 11000 : 8500;
-          const providerBudget = Math.max(5000, Math.min(maxAttemptMs, remaining - 6000));
+          const maxAttemptMs = taskNeedsLongToolExecution ? 45000 : 30000;
+          // Give each remaining route a fair share while preserving time for fallback
+          // and finalization. The previous fixed 8.5–11s deadline routinely cut off
+          // healthy providers while they were still streaming their first answer.
+          const reserveForFallbacks = Math.min(6000 * Math.max(0, providersLeft - 1), Math.floor(remaining * 0.25));
+          const fairShareMs = Math.floor((remaining - reserveForFallbacks) / providersLeft);
+          const providerBudget = Math.max(12000, Math.min(maxAttemptMs, fairShareMs));
           const provider = available[index];
           const providerStartedAt = Date.now();
 
