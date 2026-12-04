@@ -81,14 +81,14 @@ test("a missing session creates a guest, but an expired saved session is never s
 test("guest sign-in uses the official Supabase Auth SDK and surfaces precise Auth failures", () => {
   const api = between("const Api = {", "/* ===== Google account linking");
   const client = between("async function getSupabaseAuthClient()", "/* ===== Google account linking");
-  assert.match(api, /client\\.auth\\.signInAnonymously/);
+  assert.match(api, /client\.auth\.signInAnonymously/);
   assert.match(api, /anonymous_provider_disabled/);
   assert.match(api, /Allow anonymous sign-ins/);
   assert.match(api, /status === 429/);
   assert.match(api, /Supabase Auth could not be reached from this site/);
   assert.match(api, /is_anonymous !== true/);
-  assert.match(client, /global: \\{/);
-  assert.match(client, /boundedFetch\\(input, options \\|\\| \\{\\}, 15000\\)/);
+  assert.match(client, /global: \{/);
+  assert.match(client, /boundedFetch\(input, options \|\| \{\}, 15000\)/);
 });
 
 test("both Google PKCE actions record an in-tab pending flow before navigation", () => {
