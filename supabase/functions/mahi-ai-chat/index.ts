@@ -908,7 +908,7 @@ function unoRouterModel(): string {
 }
 function openferenceModel(): string {
   const configured = envFirst(["OPENFERENCE_MODEL"]);
-  const allowed = ["DeepSeek-V4.1-Flash-1017-Free", "GLM-5.3-Flash-Free"];
+  const allowed = ["DeepSeek-V4.1-Flash-1017-Free"];
   return allowed.includes(configured) ? configured : "DeepSeek-V4.1-Flash-1017-Free";
 }
 async function resolveAIHordeModel(key: string): Promise<string> {
