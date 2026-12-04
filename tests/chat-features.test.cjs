@@ -5,10 +5,12 @@ const fs = require("node:fs");
 const html = fs.readFileSync(require.resolve("../public/index.html"), "utf8");
 const edge = fs.readFileSync(require.resolve("../supabase/functions/mahi-ai-chat/index.ts"), "utf8");
 
-test("the current composer exposes search, temporary chat, attachments, voice and task modes", () => {
-  for (const id of ["newChat", "search", "tTemp", "in", "send", "attach", "file", "mic", "tMode", "taskModeMenu", "jumpLatest"]) {
+test("the current composer exposes search, temporary chat, attachments and voice without work modes", () => {
+  for (const id of ["newChat", "search", "tTemp", "in", "send", "attach", "file", "mic", "jumpLatest"]) {
     assert.ok(html.includes('id="' + id + '"'), "missing current chat control: " + id);
   }
+  assert.doesNotMatch(html, /id="tMode"|taskModeMenu|Choose a work mode|TASK_MODES/);
+  assert.doesNotMatch(html, /task_mode:|think_mode:/);
   assert.match(html, /searchMessages: q => Api\.rest/);
   assert.match(html, /function toggleTemp\(\)/);
   assert.match(html, /temporary_chat: S\.temp/);
